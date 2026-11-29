@@ -1,5 +1,5 @@
 import type { EnqueueRequest, TaskQueue } from '@hachi/cloud';
-import { charge, DEFAULT_GATEWAY_POLICY, parseSpendSettings, spendMonth, USD } from '@hachi/core';
+import { charge, DEFAULT_GATEWAY_POLICY, parseSpendSettings, PRIVACY_NOTICE, spendMonth, USD } from '@hachi/core';
 import { describe, expect, it } from 'vitest';
 import { call, makeResident, NOW, setup, storedCase } from './helpers.js';
 
@@ -91,6 +91,12 @@ describe('asking Hachi to call now (issue #13)', () => {
 
   it.each([
     ['consent_required', { callConsent: undefined }],
+    ['consent_required', {
+      callConsent: {
+        accepted: false, noticeVersion: PRIVACY_NOTICE.version, recordedAt: NOW.toISOString(), recordedBy: 'staff-1',
+        lastWithdrawal: { at: NOW.toISOString(), by: 'staff-1', revision: 1 },
+      },
+    }],
     ['paused', { active: false }],
     ['synthetic', { synthetic: true }],
   ])('refuses with the reason %s, as the daily call would', async (reason, overrides) => {
