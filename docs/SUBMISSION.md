@@ -86,14 +86,22 @@ URL は <https://hachicall.web.app>。トップはサインイン画面で、職
 **家族のアカウント**：家族画面は、検証済みの組織の患者しか出さない（よその組織が勝手に家族のメールを
 登録できないようにするため）。架空の 3 社は未検証なので、今は家族のアカウントに何も見えない。
 
-決めたこと（2026-11-29）：作業中のデモ組織（[ADR 0005](adr/0005-demo-organizations.md)。検証済みだが、
-テスト用の電話にしかかけず、画面の番号を伏せる）が本番に入ってから、その組織の架空の患者の家族メールに
-`judge-family@hachicall.example` を登録する。それまでは家族のアカウントを提出フォームに書かない。
+2026-11-29 にデモ組織（[ADR 0005](adr/0005-demo-organizations.md)）が本番に入ったので、Japan GSE Care
+Center の架空の患者 Edith Carter（`demo-syn-c1`）の Family access に `judge-family@hachicall.example` を
+足した。家族の連絡先（通知の宛先）ではないので、誰にも通知は行かない。Edith に担当職員がいないため画面から
+は足せず、Firestore に直接書いて監査ログ（`resident.family_access_granted`、actor は operator）を残した。
 架空の 3 社のどれかを検証する案は採らない（審査員が本物の番号で患者を追加して「Call now」を押すと、本当に
 電話がかかる）。
 
-- [ ] デモ組織が本番に入ったら、架空の患者 1 人の家族メールに家族のアカウントを登録し、`/family` で
-      ダッシュボードが見えるか確かめてから、提出フォームと README に家族のサインインを足す。
+家族のアカウントでサインインすると Edith の家族画面が開き、職員の番号も伏せられている。ただし**中身が
+ほぼ空**（「No call scheduled today」、直近 14 日の通話なし）。Edith の架空の通話は 10 月に作ったもので、
+14 日より古いため。
+
+- [ ] デモ利用者を作り直して通話を今日の日付にする：
+      `npm run seed:demo -w @hachi/analyzer -- --reset --org org-gse-corporation --family-login-of demo-syn-c1`
+      （DEMO_SCRIPT.md の「収録前のチェックリスト」2 番。Gemini と Text-to-Speech を使う）。作り直すと
+      Family access も消えるので、そのあとで `judge-family@hachicall.example` を足し直す。
+- [ ] 家族画面に中身が出たら、提出フォームと README に家族のサインインを足す。
 
 決勝のあとで 2 つのアカウントを無効にする。
 
@@ -111,12 +119,17 @@ URL は <https://hachicall.web.app>。トップはサインイン画面で、職
       国別の許可で有効（2026-11-29 に確認）。会場で鳴らす電話（Kohei Tokorodani、Shuta Suzuki の日本の携帯、
       Shuta Suzuki の米国の携帯）は 3 つとも有効な番号だった。番号はこのリポジトリに書かない。
 - [ ] 米国の携帯には SMS の通知が届かない（SMS は +81 だけ）。電話と通話中の三者通話は届く。
-- [ ] ADR 0005 のコードを本番にデプロイするのと同時に、Japan GSE Care Center（`org-gse-corporation`）を
-      デモ組織にし、上の 3 つの電話をテスト用の電話として登録する。同意は Kohei Tokorodani が 11/29 10:50、
-      Shuta Suzuki が 11/29 11:00（日本と米国の両方）。一覧は Nao の手元の `credentials-demo-destinations.json`
-      （gitignore 済み）で、dry run は通過済み：
-      `node infra/set-demo-destinations.mjs hachicall-nao org-gse-corporation --by 35.xya1@gmail.com --file credentials-demo-destinations.json --apply`。
-      この組織で今電話の対象になっている本物の利用者 2 人は、番号が一覧にないので電話がかからなくなる。
+- [x] 2026-11-29 18:30 ごろ、main の `f098f0b`（#45・#46・#48・#49 を含む）を本番に出した。analyzer は
+      `deploy-analyzer.sh`（録音の削除権限のため、#46 の手順どおり先に）、残り 4 つは `deploy-code.sh`、
+      Web は GitHub の自動デプロイ。旧サイトの 301 も確認済み。
+- [x] 同時に Japan GSE Care Center（`org-gse-corporation`）をデモ組織にし、上の 3 つの電話をテスト用の
+      電話として登録した。同意は Kohei Tokorodani が 11/29 10:50、Shuta Suzuki が 11/29 11:00（日本と米国の
+      両方）。一覧は Nao の手元の `credentials-demo-destinations.json`（gitignore 済み）。職員画面の上部に
+      デモ組織の表示が出て、電話番号がすべて伏せられていることを確認した。この組織で電話の対象だった本物の
+      利用者 2 人は、番号が一覧にないので電話がかからない。
+- [ ] テスト用の電話への「Call now」と緊急時の呼び出しを、実機で 1 回ずつ確かめる（#48 で未確認の項目）。
+- [ ] #46 の録音の保存期間：Hosting と API の更新から 15 分以上たってから、必要なら **Team → Organization**
+      で期間を設定する（最初は未設定）。
 - [ ] 請求先アカウントとクレジットが決勝の日まで切れない。
 - [ ] ライブデモが動かなかったときは動画に切り替える（動画をローカルにも保存しておく）。
 
