@@ -104,6 +104,9 @@ function RetentionSettings({ org, onSaved }: { org: OrganizationView; onSaved: (
                 onChange={(event) => { setDays(event.target.value); setConfirming(false); setError(''); setSaved(false); }} />
             </label>
           </div>
+          <p className="meta">
+            To stop automatic deletion, set the longest period, {MAX_CALL_MEDIA_RETENTION_DAYS} days. Calls whose period already ended stay unavailable.
+          </p>
           {confirming && <p className="notice" role="status">Saving this period can permanently delete recordings and transcripts from past calls.</p>}
           {error && <p className="error" role="alert">{error}</p>}
           {saved && <p className="notice-success" role="status">Retention period saved.</p>}
