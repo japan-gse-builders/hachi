@@ -317,8 +317,7 @@ workflow header lists the GitHub variables it needs.
   invoice ([docs/COST_CONTROL.md](docs/COST_CONTROL.md)).
 - **Web push is implemented but not configured** in the current deployment; alerts go by SMS, email
   and voice.
-- **The development environment uses a Twilio trial account with US numbers**, so calls today come
-  from a US number and only reach verified numbers. Production needs a Japanese 050 number. This is
+- **Calls today come from a US Twilio number.** Production needs a Japanese 050 number. This is
   an account to buy, not a design decision: the phone channel itself is the point of the service.
 - Roadmap: more rules (medication, sleep, mood, falls, heat-stroke alerts), escalation and
   acknowledgement of notifications, WhatsApp calling, retention and deletion management in the app,
