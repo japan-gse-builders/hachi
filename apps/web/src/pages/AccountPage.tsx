@@ -31,7 +31,11 @@ export function AccountPage() {
           <p className="meta">{me.email}{me.emailVerified ? '' : ' · not confirmed yet'}</p>
         </div>
       </header>
-      <ProfileCard name={me.name ?? ''} phone={me.phone ?? ''} sms={me.sms ?? ''} />
+      {me.phonesMasked ? (
+        <ProfileCard key="masked" name={me.name ?? ''} phone="" sms="" masked={{ phone: me.phone, sms: me.sms }} />
+      ) : (
+        <ProfileCard name={me.name ?? ''} phone={me.phone ?? ''} sms={me.sms ?? ''} />
+      )}
       <PasswordCard email={me.email} />
       <OrganizationsCard memberships={me.memberships} uid={me.uid} />
       <SessionsCard />
@@ -39,8 +43,17 @@ export function AccountPage() {
   );
 }
 
-/** The name colleagues see, and the numbers alerts reach them on as staff in charge of a patient. */
-function ProfileCard({ name: initialName, phone: initialPhone, sms: initialSms }: { name: string; phone: string; sms: string }) {
+/**
+ * The name colleagues see, and the numbers alerts reach them on as staff in charge of a patient.
+ * In a demo organization the numbers arrive masked: they are shown as they are, and the fields
+ * start empty, so a number only changes when a new one is typed.
+ */
+function ProfileCard({ name: initialName, phone: initialPhone, sms: initialSms, masked }: {
+  name: string;
+  phone: string;
+  sms: string;
+  masked?: { phone: string | null; sms: string | null };
+}) {
   const { token } = useAuth();
   const { refresh } = useAccount();
   const [name, setName] = useState(initialName);
@@ -51,7 +64,8 @@ function ProfileCard({ name: initialName, phone: initialPhone, sms: initialSms }
   const [status, setStatus] = useState('');
   const changed = name.trim() !== initialName || phone.trim() !== initialPhone || sms.trim() !== initialSms;
   // Patients they are in charge of would be left with no number for alerts.
-  const removingPhone = Boolean(initialPhone) && !phone.trim();
+  const removingPhone = !masked && Boolean(initialPhone) && !phone.trim();
+  const current = (n: string | null | undefined) => (n ? `Now ${n}; type a new number to change it` : undefined);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -68,8 +82,8 @@ function ProfileCard({ name: initialName, phone: initialPhone, sms: initialSms }
         }),
       });
       const next = await refresh();
-      setPhone(next?.phone ?? phone.trim());
-      setSms(next?.sms ?? '');
+      setPhone(masked ? '' : (next?.phone ?? phone.trim()));
+      setSms(masked ? '' : (next?.sms ?? ''));
       setStatus('Saved. Colleagues see this name, and alerts about patients you are in charge of use these numbers, from now on.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save your details');
@@ -90,12 +104,18 @@ function ProfileCard({ name: initialName, phone: initialPhone, sms: initialSms }
       <p className="meta">Shown on the team list, beside patients you are responsible for, and in the activity log.</p>
       <label>
         Phone, for emergency calls
-        <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} required={Boolean(initialPhone)} placeholder="+81312345678" spellCheck={false} autoComplete="tel" />
+        <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} required={!masked && Boolean(initialPhone)} placeholder={current(masked?.phone) ?? '+81312345678'} spellCheck={false} autoComplete="tel" />
       </label>
       <label>
         <span>Mobile for text alerts <span className="hint">(optional)</span></span>
-        <input type="tel" value={sms} onChange={(e) => setSms(e.target.value)} placeholder="+819012345678" spellCheck={false} autoComplete="tel" />
+        <input type="tel" value={sms} onChange={(e) => setSms(e.target.value)} placeholder={current(masked?.sms) ?? '+819012345678'} spellCheck={false} autoComplete="tel" />
       </label>
+      {masked && (
+        <p className="meta">
+          You belong to a demo organization, so your numbers are shown masked. Its alerts reach you only if your number is one
+          of its registered test phones.
+        </p>
+      )}
       <p className="meta">
         You are the staff in charge of the patients you are responsible for, so their alerts come to these numbers and
         to your email. You can only be made responsible for a patient once you have added a phone number.

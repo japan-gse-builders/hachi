@@ -7,6 +7,9 @@ import {
   parseWav,
   responseGaps,
   speechSegments,
+  wavLayout,
+  wavRange,
+  wavWith,
   type Segment,
 } from '../src/voice.js';
 
@@ -60,6 +63,29 @@ describe('parseWav / monoWav', () => {
     expect(() => parseWav(wav.subarray(0, 36))).toThrow('no data');
     const dataFirst = Buffer.concat([wav.subarray(0, 12), wav.subarray(36)]);
     expect(() => parseWav(dataFirst)).toThrow('before format');
+  });
+});
+
+describe('wavLayout / wavRange / wavWith', () => {
+  const left = Int16Array.from({ length: 8000 }, (_, i) => i % 1000);
+  const right = Int16Array.from({ length: 8000 }, (_, i) => -(i % 1000));
+  const wav = stereoWav(left, right);
+
+  it('cuts a part of a stereo recording into a WAV of its own', () => {
+    const layout = wavLayout(wav)!;
+    expect(layout).toEqual({ channels: 2, sampleRate: RATE, dataOffset: 44, dataBytes: 32_000 });
+    const { start, end } = wavRange(layout, 250, 500);
+    const part = parseWav(wavWith(layout, wav.subarray(start, end)));
+    expect(part.sampleRate).toBe(RATE);
+    expect([...part.channels[0]!]).toEqual([...left.subarray(2000, 4000)]);
+    expect([...part.channels[1]!]).toEqual([...right.subarray(2000, 4000)]);
+  });
+
+  it('clamps a range past the end, and waits for more of the file before the samples start', () => {
+    const layout = wavLayout(wav)!;
+    expect(wavRange(layout, 900, 5000)).toEqual({ start: 44 + 7200 * 4, end: 44 + 32_000 });
+    expect(wavLayout(wav.subarray(0, 30))).toBeNull();
+    expect(() => wavLayout(Buffer.from('not a wav at all'))).toThrow('Not a WAV');
   });
 });
 

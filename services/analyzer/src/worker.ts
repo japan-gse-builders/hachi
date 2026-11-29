@@ -5,16 +5,18 @@ import {
   HISTORY_CALLS,
   itemsForCall,
   localDate,
+  parseWav,
   spendMonth,
   type AnalysisFailure,
   type AnalysisGap,
   type Detection,
   type Locale,
+  type PcmAudio,
   type RuleId,
   type SpendSettings,
   type TimingSource,
 } from '@hachi/core';
-import { NotFoundError, recordContactRequest, recordDetections, recordLonelinessNotice, type CallRecord, type Store } from '@hachi/store';
+import { callMediaState, NotFoundError, recordContactRequest, recordDetections, recordLonelinessNotice, type CallRecord, type Store } from '@hachi/store';
 import { analyse } from './analysis.js';
 import { ReviewError, type CallReviewer, type ModelReview } from './model.js';
 import { measureRecording, type RecordingSource, type SpeechListener } from './voice.js';
@@ -88,6 +90,14 @@ function classifyFailure(part: AnalysisGap['part'], err: unknown, stored = true)
 
 const leaseActive = (c: CallRecord, nowIso: string) => !!c.analysisLease && c.analysisLease > nowIso;
 
+function parsedOrUndefined(wav: Buffer): PcmAudio | undefined {
+  try {
+    return parseWav(wav);
+  } catch {
+    return undefined;
+  }
+}
+
 /** True while a pass staff asked for has not run yet: a finished pass is newer than the request. */
 const reanalysisDue = (c: CallRecord) => {
   const asked = c.reanalysis?.requestedAt;
@@ -126,21 +136,24 @@ export async function analyzeCall(deps: WorkerDeps, ref: CallRef, attempt = 0): 
 
   const found = await store.getCall(ref.residentId, ref.callId);
   if (!found) return { outcome: 'not_found' };
-  if (!found.analysisPending) return { outcome: 'done' };
+  if (!found.analysisPending || found.mediaExpiredAt) return { outcome: 'done' };
   if (found.conversation && now.getTime() - Date.parse(found.conversation.at) < config.settleSec * 1000) {
     return { outcome: 'retry', reason: 'settling' };
   }
 
   let claimed = false;
+  let lease = new Date(now.getTime() + config.leaseSec * 1000).toISOString();
   const call = await store.updateCall(ref.residentId, ref.callId, (c) => {
-    if (!c.analysisPending || leaseActive(c, nowIso)) return null;
+    claimed = false;
+    if (!c.analysisPending || c.mediaExpiredAt || leaseActive(c, nowIso)) return null;
     claimed = true;
-    return { ...c, analysisLease: new Date(now.getTime() + config.leaseSec * 1000).toISOString() };
+    return { ...c, analysisLease: lease };
   });
   if (!claimed) return call.analysisPending ? { outcome: 'busy' } : { outcome: 'done' };
 
   const release = (patch: Partial<CallRecord>, analysedTurns?: number) =>
     store.updateCall(ref.residentId, ref.callId, (c) => {
+      if (c.mediaExpiredAt || c.analysisLease !== lease) return null;
       const { analysisLease: _lease, ...rest } = c;
       const pending = analysedTurns === undefined ? c.analysisPending : (c.transcript?.length ?? 0) > analysedTurns;
       return { ...rest, ...patch, analysisPending: pending };
@@ -152,12 +165,22 @@ export async function analyzeCall(deps: WorkerDeps, ref: CallRef, attempt = 0): 
       await release({}, Number.MAX_SAFE_INTEGER);
       return { outcome: 'done' };
     }
+    const mediaExpired = async () => {
+      const org = await store.getOrganization(resident.orgId);
+      return callMediaState(call, org?.callMediaRetention, deps.now()).expired;
+    };
+    if (await mediaExpired()) {
+      await release({}, Number.MAX_SAFE_INTEGER);
+      return { outcome: 'done' };
+    }
     const transcript = call.transcript ?? [];
 
     const spoke = transcript.some((t) => t.speaker === 'resident');
     const { recordings, listener } = deps;
     const audioUri = call.source !== 'imported' && spoke && recordings && listener ? call.audioUri : undefined;
     let stored = false;
+    // Kept for F02, which needs the same recording again; an object so TypeScript does not narrow it to undefined.
+    const kept: { wav?: Buffer } = {};
     const [reviewed, measured] = await Promise.allSettled([
       spoke
         ? deps.reviewer.review({
@@ -176,11 +199,12 @@ export async function analyzeCall(deps: WorkerDeps, ref: CallRef, attempt = 0): 
           })
         : Promise.resolve(null),
       audioUri
-        ? recordings!.read(audioUri).then((wav) => {
+        ? recordings!.read(audioUri).then((data) => {
             stored = true;
+            kept.wav = data;
             // Listening is a second Gemini request, with a minute of audio as its prompt. Left
             // uncharged it was the largest thing the ledger could not see in normal operation.
-            return measureRecording(wav, transcript, listener!, (t) => void chargeTokens(deps, t));
+            return measureRecording(data, transcript, listener!, (t) => void chargeTokens(deps, t));
           })
         : Promise.resolve(null),
     ]);
@@ -202,6 +226,8 @@ export async function analyzeCall(deps: WorkerDeps, ref: CallRef, attempt = 0): 
     const voice = measured.status === 'fulfilled' ? measured.value : null;
     const timing: TimingSource = call.source === 'imported' ? 'transcript' : (voice ?? 'unavailable');
     const audioQuality = voice?.audioQuality ?? undefined;
+    // F02 only: an unreadable file just means no answer clips, never a failed analysis.
+    const audio = kept.wav ? parsedOrUndefined(kept.wav) : undefined;
 
     const history = (await store.listCalls(ref.residentId, { limit: HISTORY_CALLS })).filter((c) => c.id !== call.id);
     const result = analyse({
@@ -212,6 +238,7 @@ export async function analyzeCall(deps: WorkerDeps, ref: CallRef, attempt = 0): 
       review,
       timing,
       ...(audioQuality !== undefined ? { audioQuality } : {}),
+      ...(audio ? { audio } : {}),
       model: deps.reviewer.model,
       ...(modelError ? { modelError } : {}),
       ...(voiceError ? { voiceError } : {}),
@@ -220,6 +247,19 @@ export async function analyzeCall(deps: WorkerDeps, ref: CallRef, attempt = 0): 
     });
 
     const detections = await withoutRepeats(store, call, result.detections);
+    if (await mediaExpired()) {
+      await release({}, Number.MAX_SAFE_INTEGER);
+      return { outcome: 'done' };
+    }
+    // Keep the cleanup worker out while we publish case evidence and the final analysis update.
+    const nextLease = new Date(deps.now().getTime() + config.leaseSec * 1000).toISOString();
+    let renewed = false;
+    await store.updateCall(ref.residentId, ref.callId, (c) => {
+      renewed = !c.mediaExpiredAt && c.analysisLease === lease;
+      return renewed ? { ...c, analysisLease: nextLease } : null;
+    });
+    if (!renewed) return { outcome: 'done' };
+    lease = nextLease;
     if (detections.length) {
       const { outbox } = await recordDetections(store, resident, detections, {
         now,

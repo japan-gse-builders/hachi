@@ -1,0 +1,168 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { apiBlob, ApiError } from '../api';
+import { useAuth } from '../auth';
+import { formatDay, shortValue } from '../speech';
+import type { ComparedAnswer, SpeechComparison } from '../types';
+import { expiredMediaLabel } from './RecordingPlayer';
+
+const answerKey = (a: ComparedAnswer) => `${a.callId}:${a.startMs}-${a.endMs}`;
+
+/**
+ * F02, staff only: what changed in the recent calls, and earlier and recent answers to the same set
+ * questions side by side. Each answer is fetched on its own from the recording, so playing one does
+ * not download the whole call, and the server checks retention every time.
+ */
+export function SpeechCompareCard({ residentId, comparison, name = 'them' }: { residentId: string; comparison: SpeechComparison; name?: string }) {
+  const { token } = useAuth();
+  const headingId = useId();
+  const audio = useRef<HTMLAudioElement>(null);
+  const urls = useRef(new Map<string, string>());
+  const loading = useRef<AbortController | null>(null);
+  const [playing, setPlaying] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const cached = urls.current;
+    return () => {
+      loading.current?.abort();
+      audio.current?.pause();
+      for (const url of cached.values()) URL.revokeObjectURL(url);
+    };
+  }, []);
+
+  const stop = () => {
+    audio.current?.pause();
+    setPlaying(null);
+  };
+
+  const play = async (a: ComparedAnswer) => {
+    const el = audio.current;
+    if (!el) return;
+    const key = answerKey(a);
+    if (playing === key) return stop();
+    stop();
+    loading.current?.abort();
+    setError('');
+    let url = urls.current.get(key);
+    if (!url) {
+      const abort = new AbortController();
+      loading.current = abort;
+      setBusy(key);
+      try {
+        const path = `/api/residents/${encodeURIComponent(residentId)}/calls/${encodeURIComponent(a.callId)}/recording?startMs=${a.startMs}&endMs=${a.endMs}`;
+        const blob = await apiBlob(path, await token(), { signal: abort.signal });
+        if (abort.signal.aborted) return;
+        url = URL.createObjectURL(blob);
+        urls.current.set(key, url);
+      } catch (err) {
+        if (abort.signal.aborted) return;
+        setError(err instanceof ApiError && err.reason === 'media_expired'
+          ? `${expiredMediaLabel} The answer from ${formatDay(a.at)} can no longer be played.`
+          : `Could not load the answer from ${formatDay(a.at)}. ${err instanceof Error ? err.message : ''}`.trim());
+        return;
+      } finally {
+        if (!abort.signal.aborted) setBusy(null);
+      }
+    }
+    el.src = url;
+    setPlaying(key);
+    el.play().catch((err: unknown) => {
+      setPlaying(null);
+      // Some browsers only play straight from a click; the answer is loaded now, so a second press plays at once.
+      setError(err instanceof DOMException && err.name === 'NotAllowedError'
+        ? `The answer from ${formatDay(a.at)} is ready. Press Play again to hear it.`
+        : `Could not play the answer from ${formatDay(a.at)}.`);
+    });
+  };
+
+  const recentLabel = comparison.averagedOver ? `the last ${comparison.averagedOver} calls on average` : 'recent calls on average';
+  return (
+    <section className="stack case-speech-compare" aria-labelledby={headingId}>
+      <h3 id={headingId}>Earlier calls and recent calls</h3>
+      {comparison.changes.length > 0 ? (
+        <ul className="speech-compare-changes" aria-label="What changed">
+          {comparison.changes.map((c) => (
+            <li key={c.feature}>
+              <strong>{c.label}</strong>{' '}
+              <span className="meta">
+                usual {shortValue(c.feature, c.baselineMean)}, {recentLabel} {shortValue(c.feature, c.recentMean)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="meta">This detection has no record of which speech features changed.</p>
+      )}
+      {comparison.callId && (
+        <p className="meta">
+          Recent calls with a recording: {comparison.recentRecordings} of {comparison.recentCalls}. Earlier calls with a recording: {comparison.usualRecordings} of {comparison.usualCalls}.
+        </p>
+      )}
+
+      {comparison.message && <p role="status">{comparison.message}</p>}
+
+      {comparison.questions.map((q) => (
+        <figure key={q.itemId} className="speech-compare-pair stack stack-s">
+          <figcaption>
+            <strong>“{q.question}”</strong>
+          </figcaption>
+          <div className="speech-compare-sides">
+            <AnswerSide label={q.usualFromBaseline ? 'Usual' : 'Earlier'} answer={q.usual} playing={playing} busy={busy} onPlay={play} />
+            <AnswerSide label="Recent" answer={q.recent} playing={playing} busy={busy} onPlay={play} />
+          </div>
+        </figure>
+      ))}
+
+      {error && <p className="error" role="alert">{error}</p>}
+      {comparison.questions.length > 0 && (
+        <p className="meta">
+          “Usual” answers come from {name}’s first weeks, which their usual range is measured from. When those recordings are gone, the answer comes from the latest call before the recent ones, marked “Earlier”. Each answer plays from just before {name} starts to answer, and stops when the answer ends.
+        </p>
+      )}
+      <audio ref={audio} preload="none" aria-label="Answer recording" onEnded={() => setPlaying(null)}>
+        <track kind="captions" />
+      </audio>
+    </section>
+  );
+}
+
+function AnswerSide({
+  label,
+  answer,
+  playing,
+  busy,
+  onPlay,
+}: {
+  label: string;
+  answer: ComparedAnswer;
+  playing: string | null;
+  busy: string | null;
+  onPlay: (a: ComparedAnswer) => Promise<void>;
+}) {
+  const key = answerKey(answer);
+  const isPlaying = playing === key;
+  return (
+    <div className="speech-compare-side stack stack-s">
+      <p className="meta">
+        {label} · {formatDay(answer.at)}
+      </p>
+      <p>
+        <strong>{answer.answer}</strong>
+      </p>
+      <blockquote className="quote">
+        <p className="line-clamp">“{answer.quote}”</p>
+      </blockquote>
+      <div>
+        <button
+          type="button"
+          disabled={busy === key}
+          aria-label={`${isPlaying ? 'Stop' : 'Play'} ${label.toLowerCase()} answer from ${formatDay(answer.at)}`}
+          onClick={() => void onPlay(answer)}
+        >
+          {busy === key ? 'Loading…' : isPlaying ? 'Stop' : 'Play'}
+        </button>
+      </div>
+    </div>
+  );
+}

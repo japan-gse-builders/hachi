@@ -1,3 +1,4 @@
+import type { FeatureChange } from './r3.js';
 import type { NoResponseKind } from './r4.js';
 import type { Urgency } from './urgency.js';
 
@@ -26,6 +27,11 @@ export interface Detection {
   /** R3: composite change magnitude (adverse z-score). */
   changeMagnitude?: number;
   trend?: Trend;
+  /**
+   * R3: the call the change was measured in, the features that moved, and the recent calls (oldest
+   * first) whose average moved them. F02 compares their answers with earlier ones.
+   */
+  speechChange?: { callId: string; contributors: FeatureChange[]; recentCallIds?: string[] };
   /** R4: which silence was heard, since the two mean different things. */
   noResponse?: NoResponseKind;
 }
