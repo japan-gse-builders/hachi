@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-11-26
-- Related: F01, ADR 0004 (verification), `packages/store/src/accounts.ts`, `services/api/src/demo.ts`,
+- Related: F01, ADR 0004 (verification), `packages/store/src/accounts.ts`, `services/api/src/demoDestinations.ts`,
   `infra/set-demo-destinations.mjs`
 
 ## Context
