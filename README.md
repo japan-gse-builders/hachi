@@ -10,6 +10,12 @@ permission prompt, no update. A landline is enough. They answer the phone and ta
 
 Built for the Google Cloud AI Builder Cup 2026 (Sustainability & Social Impact).
 
+**Try it:** [hachicall.web.app](https://hachicall.web.app). Judges: the staff sign-in details are in our
+submission. Sign in under **Staff sign in** with the email and password, then pick a care company in the
+**Organization** menu at the top. You will see three fictional care companies with fifteen fictional
+patients: the triage queue (**Action**), each case's evidence, and **Patients**. These companies are not
+verified, so Hachi never calls or messages anyone from them.
+
 ## The problem
 
 Japan has a growing number of older people living alone, and among them are long-term residents who
