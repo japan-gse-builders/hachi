@@ -72,15 +72,15 @@ describe('messages for a demo organization', () => {
     const push = new FakeSender();
     const token = 'fcm-token-of-the-test-phone';
     const e = entry({ channel: 'push', address: token });
-    const allowed = await setup({ entries: [e], senders: { push }, organization: { demo } });
+    const allowed = await setup({ entries: [e], senders: { push }, organization: { demo }, withResident: false });
     await allowed.store.createResident(resident({ name: 'Ken', sms: TEST_PHONE, pushTokens: [token] }));
     expect((await deliver(allowed.deps, e.id)).outcome).toBe('sent');
 
-    const stranger = await setup({ entries: [e], senders: { push }, organization: { demo } });
+    const stranger = await setup({ entries: [e], senders: { push }, organization: { demo }, withResident: false });
     await stranger.store.createResident(resident({ name: 'Ken', sms: '+819000000002', pushTokens: [token] }));
     expect((await deliver(stranger.deps, e.id)).outcome).toBe('skipped');
 
-    const unknownToken = await setup({ entries: [e], senders: { push }, organization: { demo } });
+    const unknownToken = await setup({ entries: [e], senders: { push }, organization: { demo }, withResident: false });
     await unknownToken.store.createResident(resident({ name: 'Ken', sms: TEST_PHONE, pushTokens: [] }));
     expect((await deliver(unknownToken.deps, e.id)).outcome).toBe('skipped');
     expect(push.sent).toHaveLength(1);

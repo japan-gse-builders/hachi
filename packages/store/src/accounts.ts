@@ -44,6 +44,7 @@ export interface Organization {
   verifiedAt?: string;
   /** The operator's account, or 'migration' for organizations that existed before self-serve. */
   verifiedBy?: string;
+  callMediaRetention?: import('@hachi/core').CallMediaRetention;
   billing: OrgBilling;
   /**
    * Present on an organization used to show Hachi working: it reaches only these test destinations
