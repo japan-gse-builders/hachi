@@ -8,6 +8,7 @@ import {
   hasCallConsent,
   HISTORY_CALLS,
   localDate,
+  maskPhonesDeep,
   permitsCall,
   nextStaffCallSeq,
   PRIVACY_NOTICE,
@@ -32,17 +33,20 @@ import { applyStaffUpdate } from './caseUpdate.js';
 import {
   callMediaState,
   decideContactRequest,
+  destinationAllowed,
+  isDemo,
   mayContactPeople,
   NotFoundError,
-  orgMayContactPeople,
   stripCallMediaText,
   type AccountStore,
   type CallRecord,
+  type Organization,
   type Resident,
   type StaffRef,
   type Store,
 } from '@hachi/store';
 import { buildHeldRequests } from './contactRequests.js';
+import { assertDemoNumbers, demoDestinationsView, resolveDestinations } from './demoDestinations.js';
 import { HttpError } from './errors.js';
 import { readRecordingPart, type MediaReader } from './gcs.js';
 import {
@@ -169,6 +173,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.decorateRequest('identity', null);
   app.decorateRequest('staff', null);
+  app.decorateRequest('maskPhones', false);
+
+  // One place for every route, so a route added later cannot forget to mask.
+  app.addHook('preSerialization', async (req, _reply, payload) => (req.maskPhones ? maskPhonesDeep(payload) : payload));
 
   app.addHook('onRequest', async (req, reply) => {
     const origin = req.headers.origin;
@@ -219,6 +227,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const org = await store.getOrganization(membership.orgId);
     if (!org) throw new HttpError(403, 'You are not a member of this organization.', 'not_a_member');
     if (org.status !== 'active') throw new HttpError(403, 'This organization is suspended. Contact Hachi support.', 'organization_suspended');
+    req.maskPhones ||= isDemo(org);
     req.staff = {
       kind: 'staff',
       uid: id.uid,
@@ -289,7 +298,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.post('/api/residents', async (req, reply) => {
     const staff = await requireStaff(req);
-    const input = parse(residentInputSchema, req.body);
+    const input = parse(residentInputSchema, resolveDestinations(staff.org, req.body));
+    assertDemoNumbers(staff.org, { phone: input.phone, familySms: input.family?.sms });
     const { limits } = staff.org.billing;
     if ((await store.listResidents(staff.orgId)).length >= limits.residents) {
       throw new HttpError(409, `This plan allows ${limits.residents} residents. Contact Hachi to raise the limit.`, 'resident_limit');
@@ -308,6 +318,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.get('/api/residents', async (req) => {
     const staff = await requireStaff(req);
     return { residents: await store.listResidents(staff.orgId) };
+  });
+
+  /** The test phones a demo organization's forms offer in place of typed-in numbers. */
+  app.get('/api/demo-destinations', async (req) => {
+    const staff = await requireStaff(req);
+    return demoDestinationsView(staff.org);
   });
 
   const getResidentOr404 = async (id: string, staff: StaffPrincipal): Promise<Resident> => {
@@ -331,7 +347,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.patch<{ Params: { id: string } }>('/api/residents/:id', async (req) => {
     const staff = await requireStaff(req);
-    const patch = parse(residentPatchSchema, req.body);
+    const patch = parse(residentPatchSchema, resolveDestinations(staff.org, req.body));
+    assertDemoNumbers(staff.org, { phone: patch.phone, familySms: patch.family?.sms });
     let owner: Resident['owner'];
     let withdrawal: 'calls' | 'family' | 'both' | undefined;
     const saved = await updateOwnResident(req.params.id, staff, (r) => {
@@ -510,6 +527,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     if (!hasCallConsent(r.callConsent)) return new HttpError(409, 'The resident has not agreed to calls from Hachi yet', 'consent_required');
     if (!mayContactPeople(staff.org)) {
       return new HttpError(409, 'Hachi has not verified your organization yet, so it does not call residents for it', 'organization_unverified');
+    }
+    if (!destinationAllowed(staff.org, 'voice', r.phone)) {
+      return new HttpError(409, "This is a demo organization, and this patient's number is not one of its registered test phones", 'destination_not_allowed');
     }
     if (deps.spend) {
       const month = spendMonth(t);
@@ -818,19 +838,19 @@ export function buildApp(deps: AppDeps): FastifyInstance {
    * Only residents of organizations Hachi has verified: any organization can type in a family
    * address, and an unverified one must not be able to appear on a stranger's dashboard.
    */
-  const familyResidents = async (contacts: string[]): Promise<Resident[]> => {
+  const familyResidents = async (req: FastifyRequest, contacts: string[]): Promise<Resident[]> => {
     const lists = await Promise.all(contacts.map((c) => store.findResidentsByFamilyContact(c)));
     const residents = [...new Map(lists.flat().map((r) => [r.id, r])).values()];
     const orgIds = [...new Set(residents.map((r) => r.orgId).filter(Boolean))];
-    const verified = new Set(
-      (await Promise.all(orgIds.map(async (id) => ((await orgMayContactPeople(store, id)) ? id : null)))).filter((id) => id !== null),
-    );
+    const orgs = (await Promise.all(orgIds.map((id) => store.getOrganization(id)))).filter((o): o is Organization => mayContactPeople(o));
+    req.maskPhones ||= orgs.some(isDemo);
+    const verified = new Set(orgs.map((o) => o.id));
     return residents.filter((r) => verified.has(r.orgId));
   };
 
   app.get('/api/family/residents', async (req) => {
     const fam = requireFamily(req);
-    const residents = await familyResidents(fam.contacts);
+    const residents = await familyResidents(req, fam.contacts);
     return { residents: residents.map((r) => ({ id: r.id, name: r.name, portrait: r.portrait ?? null })) };
   });
 
@@ -838,9 +858,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const fam = requireFamily(req);
     const r = await store.getResident(req.params.id);
     // Same response for "missing" and "not yours" so residents cannot be enumerated.
-    if (!r || !r.familyLookup.some((c) => fam.contacts.includes(c)) || !(await orgMayContactPeople(store, r.orgId))) {
+    const org = r?.orgId ? await store.getOrganization(r.orgId) : null;
+    if (!r || !r.familyLookup.some((c) => fam.contacts.includes(c)) || !mayContactPeople(org)) {
       throw new NotFoundError('Resident');
     }
+    req.maskPhones ||= isDemo(org);
     const t = now();
     const since = new Date(t.getTime() - FAMILY_WINDOW_DAYS * 86_400_000).toISOString();
     const [calls, cases] = await Promise.all([store.listCalls(r.id, { since }), store.listCasesByResident(r.id)]);
@@ -879,7 +901,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   };
 
   const staffVisible = async (staff: StaffPrincipal) => new Map((await store.listResidents(staff.orgId)).map((r) => [r.id, r]));
-  const familyVisible = async (fam: FamilyPrincipal) => new Map((await familyResidents(fam.contacts)).map((r) => [r.id, r]));
+  const familyVisible = async (req: FastifyRequest, fam: FamilyPrincipal) => new Map((await familyResidents(req, fam.contacts)).map((r) => [r.id, r]));
 
   app.get('/api/contact-requests', async (req) => {
     const staff = await requireStaff(req);
@@ -902,7 +924,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.get('/api/family/contact-requests', async (req) => {
     const fam = requireFamily(req);
-    const visible = await familyVisible(fam);
+    const visible = await familyVisible(req, fam);
     const orgs = [...new Set([...visible.values()].map((r) => r.orgId))];
     const held = (await Promise.all(orgs.map((o) => store.listOutboxAwaitingApproval(o, 100)))).flat();
     return { requests: buildHeldRequests(held, visible) };
@@ -911,7 +933,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.post<{ Params: { id: string } }>('/api/family/contact-requests/:id', async (req) => {
     const fam = requireFamily(req);
     const { decision } = parse(contactDecisionSchema, req.body);
-    const visible = await familyVisible(fam);
+    const visible = await familyVisible(req, fam);
     const { outcome, residentId } = await decide(req.params.id, visible, null, 'family', fam.uid, decision);
     const r = visible.get(residentId);
     if (r?.orgId) {
@@ -930,7 +952,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const { token } = parse(pushTokenSchema, req.body);
     // Alerts belong to the family contact. A relative who may only view would otherwise receive
     // them, and keep receiving them after their access was removed.
-    const residents = (await familyResidents(fam.contacts)).filter((r) => isFamilyContact(r, fam.contacts));
+    const residents = (await familyResidents(req, fam.contacts)).filter((r) => isFamilyContact(r, fam.contacts));
     await Promise.all(residents.map((r) => store.updateResident(r.id, (cur) => (isFamilyContact(cur, fam.contacts) ? addPushToken(cur, token) : cur))));
     return reply.status(204).send();
   });

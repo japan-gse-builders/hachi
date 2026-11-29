@@ -26,6 +26,7 @@ const NOT_PLACED: Record<string, string> = {
   consent_required: 'They have not agreed to calls from Hachi, so the call was not made.',
   organization_unverified: 'Hachi has not verified your organization yet, so the call was not made.',
   synthetic: 'This is a demo patient, so Hachi does not call them.',
+  destination_not_allowed: 'Their number is not one of this demo organization’s test phones, so the call was not made.',
   not_placed: 'The call did not start within a few minutes. You can ask again.',
 };
 

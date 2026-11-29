@@ -46,7 +46,10 @@ export async function recordDetections(
     await store.mutateCase(open.id, (current) => {
       const r = applyDetections([current], [d], opts.newId);
       change = r.changes[0];
-      return { case: { ...current, ...r.cases[0]! }, events: [] };
+      const next = { ...current, ...r.cases[0]! };
+      // A staff urgency the detection went above is deleted from `r.cases[0]`, so `current` must not bring it back.
+      if (!r.cases[0]!.staffUrgency) delete next.staffUrgency;
+      return { case: next, events: [] };
     });
     changes.push(change!);
   }

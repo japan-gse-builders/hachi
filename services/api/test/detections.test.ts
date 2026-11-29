@@ -65,6 +65,17 @@ describe('recordDetections', () => {
     expect(retried.outbox).toEqual([]);
   });
 
+  it('drops a staff-lowered urgency once a detection goes above it, and keeps it otherwise', async () => {
+    const { store, opts } = setup();
+    const resident = makeResident('res-1');
+    await store.putCase(storedCase({ id: 'r2', rule: 'R2', autoUrgency: 'urgent', staffUrgency: 'watch' }));
+    await recordDetections(store, resident, [detection({ urgency: 'watch' })], opts);
+    expect((await store.getCase('r2'))?.staffUrgency).toBe('watch');
+    const { changes } = await recordDetections(store, resident, [detection({ urgency: 'urgent' })], opts);
+    expect(changes).toMatchObject([{ type: 'escalated', from: 'watch', to: 'urgent' }]);
+    expect((await store.getCase('r2'))?.staffUrgency).toBeUndefined();
+  });
+
   it('ignores closed cases', async () => {
     const { store, opts } = setup();
     await store.putCase(storedCase({ id: 'old', rule: 'R1', autoUrgency: 'emergency', status: 'closed' }));

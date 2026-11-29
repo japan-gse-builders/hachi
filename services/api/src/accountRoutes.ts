@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { setCallMediaRetention } from '@hachi/core';
-import { mayContactPeople, NotFoundError, type AccountStore, type Membership, type StaffRef, type Store } from '@hachi/store';
+import { isDemo, mayContactPeople, NotFoundError, type AccountStore, type Membership, type StaffRef, type Store } from '@hachi/store';
 import {
   acceptance,
   applyMemberChange,
@@ -86,6 +86,8 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
     const invitations = id.email && id.emailVerified ? (await store.listPendingInvitationsByEmail(id.email)).filter((i) => !isExpired(i, t)) : [];
     // Its name and the inviter's are whatever its staff typed, so the invitee is told whether Hachi knows who they are.
     const inviting = await Promise.all(invitations.map((i) => store.getOrganization(i.orgId)));
+    // The account page is shown during demonstrations too, and the numbers are the person's own.
+    req.maskPhones ||= orgs.some(isDemo);
     return {
       uid: id.uid,
       email: id.email ?? null,
@@ -93,11 +95,21 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
       name: memberships.find((m) => m.name)?.name ?? id.name ?? null,
       phone: contactOf(memberships).phone ?? null,
       sms: contactOf(memberships).sms ?? null,
+      phonesMasked: req.maskPhones,
       memberships: memberships.flatMap((m, i) => {
         const org = orgs[i];
         if (!org) return [];
         return [
-          { orgId: m.orgId, orgName: org.name, timeZone: org.timeZone, role: m.role, status: m.status, orgStatus: org.status, verified: mayContactPeople(org) },
+          {
+            orgId: m.orgId,
+            orgName: org.name,
+            timeZone: org.timeZone,
+            role: m.role,
+            status: m.status,
+            orgStatus: org.status,
+            verified: mayContactPeople(org),
+            demo: isDemo(org),
+          },
         ];
       }),
       invitations: invitations.map((i, n) => ({
@@ -135,7 +147,8 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
         await Promise.all(theirs.map((r) => store.updateResident(r.id, (cur) => refreshStaffContact(cur, { ...inCharge, email: m.email }, t))));
       }));
     }
-    return { name, phone: contact.phone ?? null, sms: contact.sms ?? null };
+    req.maskPhones ||= (await Promise.all(saved.map((m) => store.getOrganization(m.orgId)))).some(isDemo);
+    return { name, phone: contact.phone ?? null, sms: contact.sms ?? null, phonesMasked: req.maskPhones };
   });
 
   /**
@@ -216,7 +229,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
     const staff = await requireStaff(req);
     const { org } = staff;
     const base = {
-      id: org.id, name: org.name, timeZone: org.timeZone, role: staff.role, verified: mayContactPeople(org),
+      id: org.id, name: org.name, timeZone: org.timeZone, role: staff.role, verified: mayContactPeople(org), demo: isDemo(org),
       callMediaRetentionDays: org.callMediaRetention?.days ?? null,
     };
     if (!(staff.role === 'owner' || staff.role === 'admin')) return base;

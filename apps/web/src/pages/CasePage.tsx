@@ -3,6 +3,7 @@ import { Link, useLocation, useParams } from 'react-router';
 import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { CallNowButton } from '../components/CallNowButton';
+import { PhoneLink } from '../components/PhoneLink';
 import { CaseCalls } from '../components/CaseCalls';
 import { CaseDecision } from '../components/CaseDecision';
 import { CaseAbout, CaseHistory, CaseNotifications } from '../components/CaseRecords';
@@ -247,7 +248,7 @@ function CaseView({ id }: { id: string }) {
               <button type="button" disabled={claiming} onClick={canClaim ? () => void takeCase() : openDecision}>
                 {claiming ? 'Taking case…' : canClaim ? 'Take this case' : 'Update case'}
               </button>
-              {resident.phone && <a className="case-call-patient" href={`tel:${resident.phone}`}>Call patient</a>}
+              {resident.phone && <PhoneLink className="case-call-patient" phone={resident.phone}>Call patient</PhoneLink>}
             </div>
             <p className="sr-only" role="status">{claimed ? 'You have taken this case. It is in progress.' : ''}</p>
             {claimError && <p className="error" role="alert">{claimError}</p>}
