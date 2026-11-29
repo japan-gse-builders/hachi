@@ -65,7 +65,9 @@ export function buildApp(deps: AnalyzerAppDeps): FastifyInstance {
     else if (result.queued) req.log.warn(result, 'sweep queued calls for analysis');
     if (media?.errors.length) req.log.error(media, 'recording and transcript cleanup will retry');
     else if (media?.purged) req.log.info({ purged: media.purged }, 'expired call media purged');
-    return reply.status(result.errors.length || media?.errors.length ? 500 : 200).send({ ...result, ...(media ? { media } : {}) });
+    // A failed purge is retried an hour later on its own; failing the sweep for it would report the
+    // analysis sweep as down every ten minutes until then.
+    return reply.status(result.errors.length ? 500 : 200).send({ ...result, ...(media ? { media } : {}) });
   });
 
   return app;

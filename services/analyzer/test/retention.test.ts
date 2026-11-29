@@ -50,6 +50,16 @@ describe('scheduled call media cleanup', () => {
     expect((await store.getCall('res-1', 'past'))?.transcript).toBeUndefined();
   });
 
+  it('reports a storage failure without failing the analysis sweep', async () => {
+    const { store, deps } = await setup({ calls: [oldest()] });
+    store.seedAccounts({ organizations: [org] });
+    const deleteCallRecordings = vi.fn(async () => { throw new Error('storage unavailable'); });
+    const app = buildApp({ ...deps, verifier: { async verify() {} }, mediaDeletion: { deleteCallRecordings } });
+    const res = await app.inject({ method: 'POST', url: '/tasks/sweep' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().media).toEqual({ purged: 0, errors: ['res-1/past: media purge failed'] });
+  });
+
   it('deletes recordings and transcript copies for a paused resident while retaining care metadata', async () => {
     const store = new MemoryStore();
     const paused = resident({ active: false });
