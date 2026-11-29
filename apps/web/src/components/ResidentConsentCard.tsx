@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { formatWhen } from '../format';
+import { ownerName } from '../ownership';
 import { hasCallConsent, PRIVACY_NOTICE, type ConsentWithdrawal } from '../privacy';
 import type { Resident } from '../types';
 import { CallConsentField } from './CallConsentField';
@@ -100,6 +101,13 @@ export function ResidentConsentCard({ resident, canEdit, onSaved }: {
         </form>
       )}
       {feedback && <p className="notice-success" role="status">{feedback}</p>}
+      {!canEdit && (
+        <p className="meta">
+          {resident.owner
+            ? `Only ${ownerName(resident.owner)} or an admin can withdraw or record consent. If ${resident.preferredName || resident.name} asks you to stop calls or family updates, tell them.`
+            : `Assign yourself to ${resident.preferredName || resident.name} to withdraw or record consent.`}
+        </p>
+      )}
     </section>
   );
 }
