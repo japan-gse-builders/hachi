@@ -74,6 +74,11 @@ describe('scheduled call media cleanup', () => {
         features: { responseLatencyMs: 400, repairRate: null, lexicalDiversity: null, topicCoherence: null },
         examples: [{ kind: 'slow_response', quote: 'Expired spoken example' }],
       },
+      analysis: {
+        at: oldTime, turns: 4, intake: { date: '2026-10-01', status: 'unknown' }, memory: { topics: [], plans: [], likes: [] },
+        answers: [{ date: '2026-10-01', itemId: 'uls3.left_out', option: 2 }],
+        clips: [{ itemId: 'uls3.left_out', answer: 'Often', startMs: 1000, endMs: 4000, quote: 'Expired clip quote' }],
+      },
     });
     const recent = call({ id: 'recent' });
     await store.addCalls([past, recent]);
@@ -94,6 +99,8 @@ describe('scheduled call media cleanup', () => {
     expect(saved.mediaPurgeDueAt).toBeUndefined();
     expect(saved.emergency!.quote).toBeUndefined();
     expect(saved.speech!.examples).toBeUndefined();
+    expect(saved.analysis!.clips).toBeUndefined();
+    expect(saved.analysis!.answers).toEqual(past.analysis!.answers);
     expect(objects.size).toBe(0);
     expect((await store.getCase('case-1'))!.detections[0]!.evidence).toEqual([
       { callId: past.id, quote: '' }, { callId: recent.id, quote: 'Current quoted words' },
