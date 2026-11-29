@@ -313,19 +313,20 @@ export interface ComparedAnswer {
   quote: string;
   startMs: number;
   endMs: number;
-  /** Null when the call has no recording to play. */
-  audioUrl: string | null;
 }
 
 export interface SpeechComparison {
-  callId: string;
-  at: string;
-  /** The features that moved in the flagged call, with the usual and this-call averages. */
+  callId: string | null;
+  at: string | null;
+  /** The features that moved, with the usual average and the average over the recent calls. */
   changes: { feature: string; label: string; baselineMean: number; recentMean: number }[];
+  /** How many recent calls `recentMean` averages; null when the detection did not record it. */
+  averagedOver: number | null;
+  recentCalls: number;
+  recentRecordings: number;
   usualCalls: number;
   usualRecordings: number;
-  recentRecording: boolean;
-  questions: { itemId: string; question: string; usual: ComparedAnswer; recent: ComparedAnswer }[];
+  questions: { itemId: string; question: string; usual: ComparedAnswer; usualFromBaseline: boolean; recent: ComparedAnswer }[];
   /** Why nothing could be compared; null when there are questions to show. */
   message: string | null;
 }

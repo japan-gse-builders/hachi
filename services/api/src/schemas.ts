@@ -148,6 +148,15 @@ export const familyAccessSchema = z.object({ email: email.pipe(z.string().max(25
 export const contactDecisionSchema = z.object({ decision: z.enum(['approve', 'reject']) });
 export const queueQuerySchema = z.object({ includeClosed: z.enum(['true', 'false']).optional() });
 
+/** Longest part of a recording sent on its own: an answer clip, with room to spare. */
+export const MAX_RECORDING_PART_MS = 60_000;
+const ms = z.coerce.number().int().min(0).max(24 * 60 * 60 * 1000);
+/** A part of a call recording, such as one answer (F02). Without one, the whole recording is sent. */
+export const recordingPartSchema = z
+  .object({ startMs: ms.optional(), endMs: ms.optional() })
+  .refine((q) => (q.startMs === undefined) === (q.endMs === undefined), 'Give both startMs and endMs, or neither')
+  .refine((q) => q.startMs === undefined || (q.endMs! > q.startMs && q.endMs! - q.startMs <= MAX_RECORDING_PART_MS), `The part must be longer than 0 and at most ${MAX_RECORDING_PART_MS} ms`);
+
 // ---- Accounts and organizations ----
 
 const timeZone = z.string().refine(isValidTimeZone, 'Unknown time zone');

@@ -258,9 +258,9 @@ function CaseView({ id }: { id: string }) {
       <div className="card case-sections">
         {detail.speechComparison && (
           <details className="disclosure case-section" open>
-            <summary>Usual calls and this call</summary>
+            <summary>Earlier calls and recent calls</summary>
             <div className="disclosure-body">
-              <SpeechCompareCard comparison={detail.speechComparison} name={resident.preferredName || resident.name} />
+              <SpeechCompareCard residentId={resident.id} comparison={detail.speechComparison} name={resident.preferredName || resident.name} />
             </div>
           </details>
         )}

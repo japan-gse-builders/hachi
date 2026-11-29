@@ -252,7 +252,7 @@ function r3Detection(input: AnalysisInput, sample: CallSpeechSample): Detection 
     confidence: Math.min(0.9, 0.5 + a.magnitude / 8),
     changeMagnitude: a.magnitude,
     trend: a.trend,
-    speechChange: { callId: input.call.id, contributors: a.contributors },
+    speechChange: { callId: input.call.id, contributors: a.contributors, recentCallIds: a.recentCallIds },
     summary: trend ? `${changes}; ${trend}` : changes,
     evidence: examples,
     detectedAt: input.now.toISOString(),
@@ -295,8 +295,11 @@ export function analyse(input: AnalysisInput): AnalysisResult {
   const intake = intakeFor(input);
   const grounded = review ? groundAnswerTurns(review, transcript) : [];
   const answers: ItemAnswer[] = grounded.map(({ itemId, option }) => ({ date: intake.date, itemId, option }));
-  // Only a call with a recording has clips; the answers themselves are kept either way.
-  const clips: AnswerClip[] = input.audio && call.source !== 'imported' ? answerClips(input.audio, transcript, grounded) : [];
+  // Only a call with a recording has clips; the answers themselves are kept either way. After a
+  // reconnect, turn times run on from the first stream's last turn, not from the time in its
+  // recording, so no answer in such a call can be placed reliably.
+  const reconnected = (call.streams ?? 1) > 1 || Boolean(call.extraAudioUris?.length);
+  const clips: AnswerClip[] = input.audio && call.source !== 'imported' && !reconnected ? answerClips(input.audio, transcript, grounded) : [];
   const contactRequest = review ? groundContactRequest(review, transcript) : null;
   const speech = extractSpeechSample(
     call.id,

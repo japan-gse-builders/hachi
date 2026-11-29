@@ -44,7 +44,7 @@ import {
 } from '@hachi/store';
 import { buildHeldRequests } from './contactRequests.js';
 import { HttpError } from './errors.js';
-import type { MediaReader } from './gcs.js';
+import { readRecordingPart, type MediaReader } from './gcs.js';
 import {
   addPushToken,
   assignResident,
@@ -72,6 +72,7 @@ import {
   ownerAssignSchema,
   pushTokenSchema,
   queueQuerySchema,
+  recordingPartSchema,
   residentInputSchema,
   residentPatchSchema,
 } from './schemas.js';
@@ -638,6 +639,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.get<{ Params: { id: string; callId: string } }>('/api/residents/:id/calls/:callId/recording', async (req, reply) => {
     const staff = await requireStaff(req);
+    const part = parse(recordingPartSchema, req.query);
     const call = await getStaffCall(req.params.id, req.params.callId, staff);
     requireRetainedMedia(call, staff.org.callMediaRetention);
     if (!call.audioUri || !deps.recordings) throw new NotFoundError('Recording');
@@ -652,12 +654,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       if (expiresAt) {
         const remaining = Date.parse(expiresAt) - now().getTime();
         if (remaining <= 0) throw new HttpError(410, 'The retention period for this call has ended.', 'media_expired');
-        if (remaining <= 2_147_483_647) {
+        if (part.startMs === undefined && remaining <= 2_147_483_647) {
           const timer = setTimeout(() => stream.destroy(new Error('Recording retention ended')), remaining);
           timer.unref();
           stream.once('close', () => clearTimeout(timer));
         }
       }
+      if (part.startMs !== undefined) return reply.type('audio/wav').send(await readRecordingPart(stream, part.startMs, part.endMs!));
       return reply.type('audio/wav').send(stream);
     } catch (err) {
       stream.destroy();

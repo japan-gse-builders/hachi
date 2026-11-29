@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   answerClips,
+  changedCalls,
   CLIP_MAX_MS,
   compareSpeech,
   latestSpeechChange,
@@ -91,6 +92,11 @@ describe('answerClips (F02)', () => {
     expect(clips[1]!.answer).toBe('Yes');
   });
 
+  it('gives no clip for a turn past the end of the recording', () => {
+    const late: Turn[] = [turn('agent', 0, 2000), turn('resident', 41_000, 42_000)];
+    expect(answerClips(audio([{ startMs: 38_500, endMs: 39_500 }], [{ startMs: 37_000, endMs: 38_000 }]), late, answer)).toEqual([]);
+  });
+
   it('gives nothing without both channels or without answers', () => {
     const mono: PcmAudio = { sampleRate: RATE, channels: [channel(5000, [])] };
     expect(answerClips(mono, transcript, answer)).toEqual([]);
@@ -99,59 +105,81 @@ describe('answerClips (F02)', () => {
 });
 
 describe('compareSpeech (F02)', () => {
-  const change = { callId: 'now', contributors: [{ feature: 'responseLatencyMs' as const, adverseZ: 3, baselineMean: 900, recentMean: 6000 }] };
+  const contributors = [{ feature: 'responseLatencyMs' as const, adverseZ: 3, baselineMean: 900, recentMean: 6000 }];
+  const change = { callId: 'now', contributors, recentCallIds: ['r1', 'r2', 'now'] };
   const clip = (itemId: string, answer = 'Often') => ({ itemId, answer, quote: `${itemId} said`, startMs: 1000, endMs: 4000 });
   const at = (day: number) => new Date(Date.parse('2026-09-01T02:00:00.000Z') + day * 86_400_000).toISOString();
   const baseline = { from: '2026-09-01T00:00:00.000Z', to: '2026-09-29T00:00:00.000Z' };
-  const usual = (id: string, day: number, clips: ReturnType<typeof clip>[], hasRecording = true): ComparableCall => ({ callId: id, at: at(day), hasRecording, clips });
-  const flagged = (clips: ReturnType<typeof clip>[], hasRecording = true): ComparableCall => ({ callId: 'now', at: at(40), hasRecording, clips });
+  const call = (id: string, day: number, clips: ReturnType<typeof clip>[], more: Partial<ComparableCall> = {}): ComparableCall => ({
+    callId: id,
+    at: at(day),
+    hasRecording: true,
+    expired: false,
+    clips,
+    ...more,
+  });
+  const recent = (clips: ReturnType<typeof clip>[], more: Partial<ComparableCall> = {}) => [call('r1', 38, []), call('r2', 39, []), call('now', 40, clips, more)];
 
-  it('pairs each answer from this call with the most recent usual answer to the same question', () => {
+  it('pairs each answer from the flagged call with the latest usual answer to the same question', () => {
     const cmp = compareSpeech(change, [
-      usual('u1', 2, [clip('uls3.left_out')]),
-      usual('u2', 10, [clip('uls3.left_out', 'Hardly ever or never'), clip('kcl.shopping')]),
-      flagged([clip('uls3.left_out', 'Often'), clip('kcl.shopping', 'No'), clip('kcl.banking', 'Yes')]),
+      call('u1', 2, [clip('uls3.left_out')]),
+      call('u2', 10, [clip('uls3.left_out', 'Hardly ever or never'), clip('kcl.shopping')]),
+      ...recent([clip('uls3.left_out', 'Often'), clip('kcl.shopping', 'No'), clip('kcl.banking', 'Yes')]),
     ], baseline);
-    expect(cmp).toMatchObject({ callId: 'now', gap: null, usualCalls: 2, usualRecordings: 2, recentRecording: true, changes: change.contributors });
-    expect(cmp!.questions.map((q) => q.itemId)).toEqual(['uls3.left_out', 'kcl.shopping']);
-    expect(cmp!.questions[0]!.usual).toMatchObject({ callId: 'u2', answer: 'Hardly ever or never' });
-    expect(cmp!.questions[0]!.recent).toMatchObject({ callId: 'now', answer: 'Often' });
+    expect(cmp).toMatchObject({ callId: 'now', at: at(40), gap: null, averagedOver: 3, recentCalls: 3, recentRecordings: 3, usualCalls: 2, usualRecordings: 2, changes: contributors });
+    expect(cmp.questions.map((q) => q.itemId)).toEqual(['uls3.left_out', 'kcl.shopping']);
+    expect(cmp.questions[0]).toMatchObject({ usual: { callId: 'u2', answer: 'Hardly ever or never' }, usualFromBaseline: true, recent: { callId: 'now', answer: 'Often' } });
   });
 
-  it('only uses calls inside the usual range, and never the flagged call itself as usual', () => {
-    const cmp = compareSpeech(change, [
-      usual('after', 35, [clip('uls3.left_out')]),
-      usual('before', -1, [clip('uls3.left_out')]),
-      flagged([clip('uls3.left_out')]),
-    ], baseline);
-    expect(cmp).toMatchObject({ gap: 'no_usual_answers', usualCalls: 0, questions: [] });
+  it('takes an answer from another recent call when the flagged call has none for that question', () => {
+    const cmp = compareSpeech(change, [call('u', 3, [clip('kcl.shopping')]), call('r1', 38, [clip('kcl.shopping', 'No')]), call('r2', 39, []), call('now', 40, [])], baseline);
+    expect(cmp.questions[0]!.recent).toMatchObject({ callId: 'r1', answer: 'No' });
+  });
+
+  it('prefers the baseline period, and otherwise uses the latest call before the recent ones', () => {
+    const calls = [call('u', 3, [clip('uls3.left_out', 'Some of the time')]), call('later', 33, [clip('uls3.left_out', 'Hardly ever or never')]), ...recent([clip('uls3.left_out')])];
+    expect(compareSpeech(change, calls, baseline).questions[0]).toMatchObject({ usual: { callId: 'u' }, usualFromBaseline: true });
+    // With a retention period, the baseline period's recordings are gone long before the change.
+    const expired = calls.map((c) => (c.callId === 'u' ? { ...c, expired: true, clips: [] } : c));
+    expect(compareSpeech(change, expired, baseline).questions[0]).toMatchObject({ usual: { callId: 'later' }, usualFromBaseline: false });
+    // Past the history limit there is no baseline at all.
+    expect(compareSpeech(change, calls.slice(1), null).questions[0]).toMatchObject({ usual: { callId: 'later' }, usualFromBaseline: false });
+  });
+
+  it('never takes a usual answer from the recent calls, a later call, or a call another change was measured in', () => {
+    const cmp = compareSpeech(
+      change,
+      [call('flagged-before', 30, [clip('uls3.left_out')]), call('r1', 38, [clip('kcl.shopping')]), call('r2', 39, []), call('now', 40, [clip('uls3.left_out')]), call('after', 41, [clip('uls3.left_out')])],
+      baseline,
+      new Set(['flagged-before']),
+    );
+    expect(cmp).toMatchObject({ gap: 'no_usual_calls', usualCalls: 0, questions: [] });
   });
 
   it('shows at most a few questions side by side', () => {
     const ids = ['uls3.left_out', 'uls3.isolated', 'kcl.shopping', 'kcl.banking'];
-    const cmp = compareSpeech(change, [usual('u', 3, ids.map((id) => clip(id))), flagged(ids.map((id) => clip(id)))], baseline);
-    expect(cmp!.questions).toHaveLength(MAX_COMPARED_QUESTIONS);
+    const cmp = compareSpeech(change, [call('u', 3, ids.map((id) => clip(id))), ...recent(ids.map((id) => clip(id)))], baseline);
+    expect(cmp.questions).toHaveLength(MAX_COMPARED_QUESTIONS);
   });
 
-  it('says why nothing can be compared when the recordings do not hold it', () => {
-    expect(compareSpeech(change, [usual('u', 3, [clip('uls3.left_out')]), flagged([])], baseline)).toMatchObject({ gap: 'no_recent_answers', recentRecording: true });
-    expect(compareSpeech(change, [usual('u', 3, [], false), usual('v', 4, []), flagged([clip('uls3.left_out')])], baseline)).toMatchObject({
+  it('says why nothing can be compared', () => {
+    const usual = call('u', 3, [clip('uls3.left_out')]);
+    expect(compareSpeech(change, [usual], baseline)).toMatchObject({ gap: 'recent_not_found', at: null, recentCalls: 0 });
+    expect(compareSpeech(change, [usual, ...recent([])], baseline)).toMatchObject({ gap: 'no_recent_answers' });
+    expect(compareSpeech(change, [usual, ...recent([]).map((c) => ({ ...c, expired: true }))], baseline)).toMatchObject({ gap: 'recent_expired', recentRecordings: 0 });
+    expect(compareSpeech(change, recent([clip('uls3.left_out')]), baseline)).toMatchObject({ gap: 'no_usual_calls' });
+    expect(compareSpeech(change, [{ ...usual, expired: true, clips: [] }, ...recent([clip('uls3.left_out')])], baseline)).toMatchObject({ gap: 'usual_expired', usualRecordings: 0 });
+    expect(compareSpeech(change, [call('u', 3, [], { hasRecording: false }), call('v', 4, []), ...recent([clip('uls3.left_out')])], baseline)).toMatchObject({
       gap: 'no_usual_answers',
       usualCalls: 2,
       usualRecordings: 1,
     });
-    expect(compareSpeech(change, [usual('u', 3, [clip('kcl.shopping')]), flagged([clip('uls3.left_out')])], baseline)).toMatchObject({
-      gap: 'no_shared_question',
-    });
-    expect(compareSpeech(change, [usual('u', 3, [clip('uls3.left_out')]), flagged([], false)], baseline)).toMatchObject({
-      gap: 'no_recent_answers',
-      recentRecording: false,
-    });
+    expect(compareSpeech(change, [call('u', 3, [clip('kcl.shopping')]), ...recent([clip('uls3.left_out')])], baseline)).toMatchObject({ gap: 'no_shared_question' });
   });
 
-  it('has nothing to compare with when the resident has no usual range yet, and nothing when the flagged call is missing', () => {
-    expect(compareSpeech(change, [flagged([clip('uls3.left_out')])], null)).toMatchObject({ gap: 'no_usual_answers' });
-    expect(compareSpeech(change, [usual('u', 3, [clip('uls3.left_out')])], baseline)).toBeNull();
+  it('falls back to the flagged call alone for detections that did not record the recent calls', () => {
+    const cmp = compareSpeech({ callId: 'now', contributors: [] }, [call('r2', 39, [clip('uls3.left_out')]), call('now', 40, [clip('uls3.left_out')])], baseline);
+    expect(cmp).toMatchObject({ averagedOver: null, recentCalls: 1, usualCalls: 1, questions: [{ usual: { callId: 'r2' }, recent: { callId: 'now' } }] });
   });
 
   it('words a question as the resident heard it', () => {
@@ -188,5 +216,13 @@ describe('compareSpeech (F02)', () => {
       evidence: [{ callId: 'call-9', quote: 'q' }],
     };
     expect(latestSpeechChange([old])).toEqual({ callId: 'call-9', contributors: [] });
+  });
+
+  it('lists every call a speech change was measured in', () => {
+    const d = (more: Partial<Detection>): Detection => ({ residentId: 'r', rule: 'R3', urgency: 'watch', confidence: 0.6, summary: 's', evidence: [], detectedAt: '2026-10-01T00:00:00Z', ...more });
+    expect(changedCalls([
+      d({ speechChange: { callId: 'c3', contributors: [], recentCallIds: ['c1', 'c2', 'c3'] } }),
+      d({ evidence: [{ callId: 'old', quote: 'q' }] }),
+    ])).toEqual(new Set(['c3', 'c1', 'c2', 'old']));
   });
 });

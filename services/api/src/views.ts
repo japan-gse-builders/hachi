@@ -10,6 +10,7 @@ import {
   type SpendLedger,
   type SpendPolicy,
   combineStates,
+  changedCalls,
   compareSpeech,
   describeAnalysisGaps,
   describeFeatureChange,
@@ -44,7 +45,6 @@ import {
   type AnalysisGap,
   type CallMediaRetention,
   type CheckInAttempt,
-  type ComparedAnswer,
   type ComparisonGap,
   type DomainState,
   type LifeDomain,
@@ -490,7 +490,7 @@ export function buildCaseDetail(
       }))
       .reverse(),
     speechBaseline: speechBaselineView(calls, r.serviceStartedAt),
-    speechComparison: await speechComparisonView(c, r, calls, signer, locale),
+    speechComparison: speechComparisonView(c, r, calls, retention, now, locale),
     screening: screeningView(r, calls, now),
     events,
     // The update form offers every state and level, so their names come from here too rather than
@@ -548,61 +548,66 @@ function staffWellbeing(w: CallWellbeing, transcript: Turn[], locale: Locale) {
 }
 
 /** Staff only (F02): what each comparison gap means for the reader, in the words the case page uses. */
-const COMPARISON_GAP_TEXT: Record<Locale, Record<ComparisonGap, string>> = {
+const COMPARISON_GAP_TEXT: Record<Locale, Record<ComparisonGap | 'no_change_recorded', string>> = {
   en: {
-    no_recent_answers: 'No answer to a set question in this call could be found in the recording, so there is nothing to compare.',
-    no_usual_answers: 'The usual calls have no recorded answer to a set question, so there is nothing to compare with yet.',
-    no_shared_question: 'The usual calls answered different set questions from this call, so there is nothing to compare yet.',
+    no_change_recorded: 'This detection does not record which call the change was measured in, so there is nothing to compare.',
+    recent_not_found: 'The calls behind this change are older than the calls the case page loads, so there is nothing to compare.',
+    recent_expired: 'The retention period for the recent calls behind this change has ended, so there is nothing to compare.',
+    no_recent_answers: 'No answer to a set question in the recent calls could be found in their recordings, so there is nothing to compare.',
+    no_usual_calls: 'There are no earlier calls to compare with.',
+    usual_expired: 'The retention period for the earlier calls has ended, so there is nothing to compare with.',
+    no_usual_answers: 'The earlier calls have no recorded answer to a set question, so there is nothing to compare with yet.',
+    no_shared_question: 'The earlier calls answered different set questions from the recent calls, so there is nothing to compare yet.',
   },
   ja: {
-    no_recent_answers: 'この通話では、録音から定型の質問への回答を見つけられなかったため、比較できません。',
-    no_usual_answers: '平常時の通話に、定型の質問への回答の録音がないため、まだ比較できません。',
-    no_shared_question: '平常時の通話と今回の通話では、答えた定型の質問が一致していないため、まだ比較できません。',
+    no_change_recorded: 'この検知には、変化を測った通話の記録がないため、比較できません。',
+    recent_not_found: '変化を測った通話が、ケース画面で読み込む通話より古いため、比較できません。',
+    recent_expired: '変化を測った最近の通話は保存期限が終了しているため、比較できません。',
+    no_recent_answers: '最近の通話では、録音から定型の質問への回答を見つけられなかったため、比較できません。',
+    no_usual_calls: '比較できる以前の通話がありません。',
+    usual_expired: '以前の通話は保存期限が終了しているため、比較できません。',
+    no_usual_answers: '以前の通話に、定型の質問への回答の録音がないため、まだ比較できません。',
+    no_shared_question: '以前の通話と最近の通話では、答えた定型の質問が一致していないため、まだ比較できません。',
   },
 };
 
 /**
- * F02, staff only: the features that moved, and the usual and flagged answers to the same set
- * questions, each with a link to its part of the recording. Null for cases that are not R3.
+ * F02, staff only: the features that moved, and earlier and recent answers to the same set
+ * questions. Each answer is played through the recording endpoint, which checks retention again.
+ * Null for cases that are not R3; an R3 case always gets one, saying why when nothing can be compared.
  */
-async function speechComparisonView(c: StoredCase, r: Resident, calls: CallRecord[], signer: MediaSigner, locale: Locale) {
+function speechComparisonView(c: StoredCase, r: Resident, calls: CallRecord[], retention: CallMediaRetention | undefined, now: Date, locale: Locale) {
   if (c.rule !== 'R3') return null;
   const change = latestSpeechChange(c.detections);
-  if (!change) return null;
   const baseline = buildBaseline(calls.flatMap((x) => (x.speech ? [x.speech] : [])), r.serviceStartedAt);
-  const cmp = compareSpeech(
-    change,
-    calls.map((x) => ({ callId: x.id, at: x.startedAt, hasRecording: Boolean(x.audioUri), clips: x.analysis?.clips ?? [] })),
-    baseline ? { from: baseline.from, to: baseline.to } : null,
-  );
-  if (!cmp) return null;
-  // Signed once per call, and only for the calls the page actually plays.
-  const uris = new Map(calls.flatMap((x) => (x.audioUri ? [[x.id, x.audioUri] as const] : [])));
-  const signed = new Map<string, Promise<string>>();
-  const audioUrl = (callId: string) => {
-    const uri = uris.get(callId);
-    if (!uri) return Promise.resolve(null);
-    let url = signed.get(callId);
-    if (!url) signed.set(callId, (url = signer.sign(uri)));
-    return url;
-  };
-  const side = async (a: ComparedAnswer) => ({ ...a, audioUrl: await audioUrl(a.callId) });
+  const cmp = change
+    ? compareSpeech(
+        change,
+        calls.map((x) => {
+          const expired = callMediaState(x, retention, now).expired;
+          return { callId: x.id, at: x.startedAt, hasRecording: Boolean(x.audioUri), expired, clips: expired ? [] : (x.analysis?.clips ?? []) };
+        }),
+        baseline ? { from: baseline.from, to: baseline.to } : null,
+        changedCalls(c.detections),
+      )
+    : null;
+  const gap = change ? cmp!.gap : 'no_change_recorded';
   return {
-    callId: cmp.callId,
-    at: cmp.at,
-    changes: cmp.changes.map((ch) => ({
+    callId: cmp?.callId ?? null,
+    at: cmp?.at ?? c.detections.at(-1)?.detectedAt ?? null,
+    changes: (cmp?.changes ?? []).map((ch) => ({
       feature: ch.feature,
       label: describeFeatureChange(ch, locale),
       baselineMean: ch.baselineMean,
       recentMean: ch.recentMean,
     })),
-    usualCalls: cmp.usualCalls,
-    usualRecordings: cmp.usualRecordings,
-    recentRecording: cmp.recentRecording,
-    questions: await Promise.all(
-      cmp.questions.map(async (q) => ({ itemId: q.itemId, question: q.question, usual: await side(q.usual), recent: await side(q.recent) })),
-    ),
-    message: cmp.gap ? COMPARISON_GAP_TEXT[locale][cmp.gap] : null,
+    averagedOver: cmp?.averagedOver ?? null,
+    recentCalls: cmp?.recentCalls ?? 0,
+    recentRecordings: cmp?.recentRecordings ?? 0,
+    usualCalls: cmp?.usualCalls ?? 0,
+    usualRecordings: cmp?.usualRecordings ?? 0,
+    questions: cmp?.questions ?? [],
+    message: gap ? COMPARISON_GAP_TEXT[locale][gap] : null,
   };
 }
 

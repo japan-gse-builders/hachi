@@ -1,62 +1,104 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { apiBlob, ApiError } from '../api';
+import { useAuth } from '../auth';
 import { formatDay, shortValue } from '../speech';
 import type { ComparedAnswer, SpeechComparison } from '../types';
+import { expiredMediaLabel } from './RecordingPlayer';
 
-interface Playing {
-  key: string;
-  stopAtSec: number;
-}
+const answerKey = (a: ComparedAnswer) => `${a.callId}:${a.startMs}-${a.endMs}`;
 
 /**
- * F02, staff only: what changed in the flagged call, and the usual and flagged answers to the same
- * set questions side by side. Each answer plays on its own, and stops at the end of the answer.
+ * F02, staff only: what changed in the recent calls, and earlier and recent answers to the same set
+ * questions side by side. Each answer is fetched on its own from the recording, so playing one does
+ * not download the whole call, and the server checks retention every time.
  */
-export function SpeechCompareCard({ comparison, name = 'them' }: { comparison: SpeechComparison; name?: string }) {
+export function SpeechCompareCard({ residentId, comparison, name = 'them' }: { residentId: string; comparison: SpeechComparison; name?: string }) {
+  const { token } = useAuth();
   const headingId = useId();
   const audio = useRef<HTMLAudioElement>(null);
-  const seekTo = useRef(0);
-  const [playing, setPlaying] = useState<Playing | null>(null);
+  const urls = useRef(new Map<string, string>());
+  const loading = useRef<AbortController | null>(null);
+  const [playing, setPlaying] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const cached = urls.current;
+    return () => {
+      loading.current?.abort();
+      audio.current?.pause();
+      for (const url of cached.values()) URL.revokeObjectURL(url);
+    };
+  }, []);
 
   const stop = () => {
     audio.current?.pause();
     setPlaying(null);
   };
 
-  const play = (key: string, url: string, startMs: number, endMs: number) => {
+  const play = async (a: ComparedAnswer) => {
     const el = audio.current;
     if (!el) return;
-    if (playing?.key === key) return stop();
-    // Setting the position before the file has loaded is not reliable everywhere, so it is set again once it has.
-    seekTo.current = Math.max(0, startMs / 1000);
-    if (el.src !== url) el.src = url;
-    el.currentTime = seekTo.current;
-    setPlaying({ key, stopAtSec: endMs / 1000 });
-    void el.play().catch(() => setPlaying(null));
+    const key = answerKey(a);
+    if (playing === key) return stop();
+    stop();
+    loading.current?.abort();
+    setError('');
+    let url = urls.current.get(key);
+    if (!url) {
+      const abort = new AbortController();
+      loading.current = abort;
+      setBusy(key);
+      try {
+        const path = `/api/residents/${encodeURIComponent(residentId)}/calls/${encodeURIComponent(a.callId)}/recording?startMs=${a.startMs}&endMs=${a.endMs}`;
+        const blob = await apiBlob(path, await token(), { signal: abort.signal });
+        if (abort.signal.aborted) return;
+        url = URL.createObjectURL(blob);
+        urls.current.set(key, url);
+      } catch (err) {
+        if (abort.signal.aborted) return;
+        setError(err instanceof ApiError && err.reason === 'media_expired'
+          ? `${expiredMediaLabel} The answer from ${formatDay(a.at)} can no longer be played.`
+          : `Could not load the answer from ${formatDay(a.at)}. ${err instanceof Error ? err.message : ''}`.trim());
+        return;
+      } finally {
+        if (!abort.signal.aborted) setBusy(null);
+      }
+    }
+    el.src = url;
+    setPlaying(key);
+    el.play().catch((err: unknown) => {
+      setPlaying(null);
+      // Some browsers only play straight from a click; the answer is loaded now, so a second press plays at once.
+      setError(err instanceof DOMException && err.name === 'NotAllowedError'
+        ? `The answer from ${formatDay(a.at)} is ready. Press Play again to hear it.`
+        : `Could not play the answer from ${formatDay(a.at)}.`);
+    });
   };
 
-  const onTimeUpdate = () => {
-    const el = audio.current;
-    if (el && playing && el.currentTime >= playing.stopAtSec) stop();
-  };
-
-  const hasPairs = comparison.questions.length > 0;
+  const recentLabel = comparison.averagedOver ? `the last ${comparison.averagedOver} calls on average` : 'recent calls on average';
   return (
     <section className="stack case-speech-compare" aria-labelledby={headingId}>
-      <h3 id={headingId}>Usual calls and this call</h3>
-      <p className="meta">
-        Usual calls with a recording: {comparison.usualRecordings} of {comparison.usualCalls}.{' '}
-        {comparison.recentRecording ? 'This call has a recording.' : 'This call has no recording.'}
-      </p>
-      <ul className="speech-compare-changes" aria-label="What changed in this call">
-        {comparison.changes.map((c) => (
-          <li key={c.feature}>
-            <strong>{c.label}</strong>{' '}
-            <span className="meta">
-              usual {shortValue(c.feature, c.baselineMean)}, this call {shortValue(c.feature, c.recentMean)}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <h3 id={headingId}>Earlier calls and recent calls</h3>
+      {comparison.changes.length > 0 ? (
+        <ul className="speech-compare-changes" aria-label="What changed">
+          {comparison.changes.map((c) => (
+            <li key={c.feature}>
+              <strong>{c.label}</strong>{' '}
+              <span className="meta">
+                usual {shortValue(c.feature, c.baselineMean)}, {recentLabel} {shortValue(c.feature, c.recentMean)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="meta">This detection has no record of which speech features changed.</p>
+      )}
+      {comparison.callId && (
+        <p className="meta">
+          Recent calls with a recording: {comparison.recentRecordings} of {comparison.recentCalls}. Earlier calls with a recording: {comparison.usualRecordings} of {comparison.usualCalls}.
+        </p>
+      )}
 
       {comparison.message && <p role="status">{comparison.message}</p>}
 
@@ -66,16 +108,19 @@ export function SpeechCompareCard({ comparison, name = 'them' }: { comparison: S
             <strong>“{q.question}”</strong>
           </figcaption>
           <div className="speech-compare-sides">
-            <AnswerSide label="Usual" answer={q.usual} name={name} playing={playing} onPlay={play} keyPrefix={`${q.itemId}-usual`} />
-            <AnswerSide label="This call" answer={q.recent} name={name} playing={playing} onPlay={play} keyPrefix={`${q.itemId}-recent`} />
+            <AnswerSide label={q.usualFromBaseline ? 'Usual' : 'Earlier'} answer={q.usual} playing={playing} busy={busy} onPlay={play} />
+            <AnswerSide label="Recent" answer={q.recent} playing={playing} busy={busy} onPlay={play} />
           </div>
         </figure>
       ))}
 
-      {hasPairs && <p className="meta">Each answer plays from just before the resident starts to answer, and stops when the answer ends.</p>}
-      <audio ref={audio} preload="none" aria-label="Answer recording" onTimeUpdate={onTimeUpdate} onEnded={() => setPlaying(null)} onLoadedMetadata={() => {
-        if (audio.current) audio.current.currentTime = seekTo.current;
-      }}>
+      {error && <p className="error" role="alert">{error}</p>}
+      {comparison.questions.length > 0 && (
+        <p className="meta">
+          “Usual” answers come from {name}’s first weeks, which their usual range is measured from. When those recordings are gone, the answer comes from the latest call before the recent ones, marked “Earlier”. Each answer plays from just before {name} starts to answer, and stops when the answer ends.
+        </p>
+      )}
+      <audio ref={audio} preload="none" aria-label="Answer recording" onEnded={() => setPlaying(null)}>
         <track kind="captions" />
       </audio>
     </section>
@@ -85,20 +130,18 @@ export function SpeechCompareCard({ comparison, name = 'them' }: { comparison: S
 function AnswerSide({
   label,
   answer,
-  name,
   playing,
+  busy,
   onPlay,
-  keyPrefix,
 }: {
   label: string;
   answer: ComparedAnswer;
-  name: string;
-  playing: Playing | null;
-  onPlay: (key: string, url: string, startMs: number, endMs: number) => void;
-  keyPrefix: string;
+  playing: string | null;
+  busy: string | null;
+  onPlay: (a: ComparedAnswer) => Promise<void>;
 }) {
-  const key = `${keyPrefix}-${answer.callId}`;
-  const isPlaying = playing?.key === key;
+  const key = answerKey(answer);
+  const isPlaying = playing === key;
   return (
     <div className="speech-compare-side stack stack-s">
       <p className="meta">
@@ -110,17 +153,16 @@ function AnswerSide({
       <blockquote className="quote">
         <p className="line-clamp">“{answer.quote}”</p>
       </blockquote>
-      {answer.audioUrl ? (
+      <div>
         <button
           type="button"
+          disabled={busy === key}
           aria-label={`${isPlaying ? 'Stop' : 'Play'} ${label.toLowerCase()} answer from ${formatDay(answer.at)}`}
-          onClick={() => onPlay(key, answer.audioUrl!, answer.startMs, answer.endMs)}
+          onClick={() => void onPlay(answer)}
         >
-          {isPlaying ? 'Stop' : 'Play'}
+          {busy === key ? 'Loading…' : isPlaying ? 'Stop' : 'Play'}
         </button>
-      ) : (
-        <p className="meta">No recording of this call, so there is nothing to play for {name}.</p>
-      )}
+      </div>
     </div>
   );
 }

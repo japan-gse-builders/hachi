@@ -1,8 +1,8 @@
-import { charge, parseSpendSettings, spendMonth, USD } from '@hachi/core';
+import { charge, parseSpendSettings, spendMonth, USD, type Detection } from '@hachi/core';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { CASE_CALLS } from '../src/views.js';
-import { MemoryStore } from '@hachi/store';
+import { MemoryStore, type CallRecord } from '@hachi/store';
 import { call, detection, FakeVerifier, makeResident, NOW, residentInput, said, seedAccounts, setup, storedCase, wellbeing } from './helpers.js';
 
 describe('health and authentication', () => {
@@ -448,92 +448,103 @@ describe('triage queue and cases (QUE-01..03)', () => {
       },
     });
 
-  it('pairs the flagged call\'s set-question answers with the usual ones, each with a signed recording link (F02)', async () => {
-    const { app, as, store } = await seeded();
-    await store.updateResident('res-1', (r) => ({ ...r, serviceStartedAt: '2026-06-01T00:00:00.000Z' }));
+  describe('speech comparison (F02)', () => {
     const day = (n: number) => new Date(Date.parse('2026-06-01T01:00:00.000Z') + n * 86_400_000).toISOString();
-    const answered = (id: string, at: string, itemId: string, answer: string) =>
+    const features = { lexicalDiversity: 0.7, repairRate: 1, responseLatencyMs: 900, topicCoherence: null };
+    const answered = (id: string, at: string, answer: string | null, extra: Partial<CallRecord> = {}) =>
       call({
         id,
         startedAt: at,
         audioUri: `gs://hachi-audio/res-1/${id}.wav`,
-        speech: { callId: id, at, usable: true, exclusionReasons: [], features: { lexicalDiversity: 0.7, repairRate: 1, responseLatencyMs: 900, topicCoherence: null } },
+        speech: { callId: id, at, usable: true, exclusionReasons: [], features },
         analysis: {
           at,
           turns: 4,
           intake: { date: at.slice(0, 10), status: 'unknown' },
           memory: { topics: [], plans: [], likes: [] },
-          clips: [{ itemId, answer, startMs: 1000, endMs: 4000, quote: `${answer} said` }],
+          ...(answer ? { clips: [{ itemId: 'uls3.left_out', answer, startMs: 1000, endMs: 4000, quote: `${answer} said` }] } : {}),
         },
+        ...extra,
       });
-    const usual = Array.from({ length: 8 }, (_, i) => answered(`u${i}`, day(i * 3), 'uls3.left_out', 'Hardly ever or never'));
-    await store.addCalls([...usual, answered('now', '2026-10-01T01:00:00.000Z', 'uls3.left_out', 'Often')]);
-    await store.putCase(
-      storedCase({
-        id: 'r3',
-        rule: 'R3',
-        detections: [
-          detection({
-            rule: 'R3',
-            speechChange: { callId: 'now', contributors: [{ feature: 'responseLatencyMs', adverseZ: 3, baselineMean: 900, recentMean: 5000 }] },
-          }),
-        ],
-      }),
-    );
+    const recentIds = ['r1', 'r2', 'now'];
+    const recent = () => [
+      answered('r1', '2026-09-29T01:00:00.000Z', null),
+      answered('r2', '2026-09-30T01:00:00.000Z', null),
+      answered('now', '2026-10-01T01:00:00.000Z', 'Often'),
+    ];
+    const r3 = (speechChange?: Detection['speechChange'], evidence: Detection['evidence'] = []) =>
+      storedCase({ id: 'r3', rule: 'R3', detections: [detection({ rule: 'R3', evidence, ...(speechChange ? { speechChange } : {}) })] });
+    const contributors = [{ feature: 'responseLatencyMs' as const, adverseZ: 3, baselineMean: 900, recentMean: 5000 }];
 
-    const d = (await app.inject({ method: 'GET', url: '/api/cases/r3?locale=en', ...as('staff') })).json();
-    expect(d.speechComparison).toMatchObject({ callId: 'now', usualCalls: 8, usualRecordings: 8, recentRecording: true, message: null });
-    expect(d.speechComparison.changes).toEqual([expect.objectContaining({ feature: 'responseLatencyMs', baselineMean: 900, recentMean: 5000 })]);
-    const [pair] = d.speechComparison.questions;
-    expect(pair).toMatchObject({ itemId: 'uls3.left_out', question: 'How often do you feel left out?' });
-    // The newest usual answer is the one shown, and each side links to its own call's recording.
-    expect(pair.usual).toMatchObject({ callId: 'u7', answer: 'Hardly ever or never' });
-    expect(pair.usual.audioUrl).toBe(`https://signed.example/${encodeURIComponent('gs://hachi-audio/res-1/u7.wav')}`);
-    expect(pair.recent).toMatchObject({ callId: 'now', answer: 'Often', startMs: 1000, endMs: 4000 });
-    expect(pair.recent.audioUrl).toBe(`https://signed.example/${encodeURIComponent('gs://hachi-audio/res-1/now.wav')}`);
+    async function seededR3(calls: CallRecord[], speechChange: Detection['speechChange'] | null = { callId: 'now', contributors, recentCallIds: recentIds }) {
+      const ctx = await seeded();
+      await ctx.store.updateResident('res-1', (r) => ({ ...r, serviceStartedAt: '2026-06-01T00:00:00.000Z' }));
+      await ctx.store.addCalls(calls);
+      await ctx.store.putCase(r3(speechChange ?? undefined));
+      const detail = async () => (await ctx.app.inject({ method: 'GET', url: '/api/cases/r3?locale=en', ...ctx.as('staff') })).json();
+      return { ...ctx, detail };
+    }
 
-    // Other cases do not carry a comparison.
-    const other = (await app.inject({ method: 'GET', url: '/api/cases/emergency?locale=en', ...as('staff') })).json();
-    expect(other.speechComparison).toBeNull();
-  });
+    it('pairs a recent answer with the usual one from the baseline period, to be played through the recording endpoint', async () => {
+      const usual = Array.from({ length: 8 }, (_, i) => answered(`u${i}`, day(i * 3), 'Hardly ever or never'));
+      const { app, as, detail } = await seededR3([...usual, ...recent()]);
+      const d = await detail();
+      expect(d.speechComparison).toMatchObject({
+        callId: 'now',
+        averagedOver: 3,
+        recentCalls: 3,
+        recentRecordings: 3,
+        usualCalls: 8,
+        usualRecordings: 8,
+        message: null,
+      });
+      expect(d.speechComparison.changes).toEqual([expect.objectContaining({ feature: 'responseLatencyMs', baselineMean: 900, recentMean: 5000 })]);
+      const [pair] = d.speechComparison.questions;
+      expect(pair).toMatchObject({
+        itemId: 'uls3.left_out',
+        question: 'How often do you feel left out?',
+        usual: { callId: 'u7', answer: 'Hardly ever or never' },
+        usualFromBaseline: true,
+        recent: { callId: 'now', answer: 'Often', startMs: 1000, endMs: 4000 },
+      });
+      expect(JSON.stringify(d.speechComparison)).not.toContain('gs://');
 
-  it('says what is missing when the usual calls have no recorded answer to compare (F02)', async () => {
-    const { app, as, store } = await seeded();
-    await store.updateResident('res-1', (r) => ({ ...r, serviceStartedAt: '2026-06-01T00:00:00.000Z' }));
-    const day = (n: number) => new Date(Date.parse('2026-06-01T01:00:00.000Z') + n * 86_400_000).toISOString();
-    // Usual calls analysed before answers were clipped: recordings exist, but there is no clip to play.
-    await store.addCalls([
-      ...Array.from({ length: 8 }, (_, i) => call({ id: `old${i}`, startedAt: day(i * 3), speech: { callId: `old${i}`, at: day(i * 3), usable: true, exclusionReasons: [], features: { lexicalDiversity: 0.7, repairRate: 1, responseLatencyMs: 900, topicCoherence: null } } })),
-      call({
-        id: 'now',
-        startedAt: '2026-10-01T01:00:00.000Z',
-        analysis: {
-          at: NOW.toISOString(),
-          turns: 4,
-          intake: { date: '2026-10-01', status: 'unknown' },
-          memory: { topics: [], plans: [], likes: [] },
-          clips: [{ itemId: 'uls3.left_out', answer: 'Often', startMs: 1000, endMs: 4000, quote: 'Often' }],
-        },
-      }),
-    ]);
-    await store.putCase(storedCase({ id: 'r3', rule: 'R3', detections: [detection({ rule: 'R3', speechChange: { callId: 'now', contributors: [] } })] }));
+      const other = (await app.inject({ method: 'GET', url: '/api/cases/emergency?locale=en', ...as('staff') })).json();
+      expect(other.speechComparison).toBeNull();
+    });
 
-    const d = (await app.inject({ method: 'GET', url: '/api/cases/r3?locale=en', ...as('staff') })).json();
-    expect(d.speechComparison).toMatchObject({ usualCalls: 8, usualRecordings: 8, recentRecording: true, questions: [], message: expect.stringContaining('no recorded answer') });
-  });
+    it('falls back to the latest earlier call once the baseline period has passed its retention period', async () => {
+      const usual = Array.from({ length: 8 }, (_, i) => answered(`u${i}`, day(i * 3), 'Hardly ever or never'));
+      const { app, as, detail } = await seededR3([...usual, answered('later', '2026-09-20T01:00:00.000Z', 'Some of the time'), ...recent()]);
+      expect((await app.inject({ method: 'PATCH', url: '/api/organization', ...as('admin'), payload: { callMediaRetentionDays: 30 } })).statusCode).toBe(200);
+      const d = await detail();
+      expect(d.speechComparison.questions[0]).toMatchObject({ usual: { callId: 'later', answer: 'Some of the time' }, usualFromBaseline: false });
+      expect(d.speechComparison).toMatchObject({ usualCalls: 9, usualRecordings: 1 });
+      expect(JSON.stringify(d)).not.toContain('Hardly ever or never said');
+    });
 
-  it('counts the usual calls that have a recording to play, when none does (F02)', async () => {
-    const { app, as, store } = await seeded();
-    await store.updateResident('res-1', (r) => ({ ...r, serviceStartedAt: '2026-06-01T00:00:00.000Z' }));
-    const day = (n: number) => new Date(Date.parse('2026-06-01T01:00:00.000Z') + n * 86_400_000).toISOString();
-    await store.addCalls([
-      ...Array.from({ length: 8 }, (_, i) => call({ id: `silent${i}`, startedAt: day(i * 3), audioUri: undefined, speech: { callId: `silent${i}`, at: day(i * 3), usable: true, exclusionReasons: [], features: { lexicalDiversity: 0.7, repairRate: 1, responseLatencyMs: 900, topicCoherence: null } } })),
-      call({ id: 'now', startedAt: '2026-10-01T01:00:00.000Z', analysis: { at: NOW.toISOString(), turns: 4, intake: { date: '2026-10-01', status: 'unknown' }, memory: { topics: [], plans: [], likes: [] }, clips: [{ itemId: 'uls3.left_out', answer: 'Often', startMs: 1000, endMs: 4000, quote: 'Often' }] } }),
-    ]);
-    await store.putCase(storedCase({ id: 'r3', rule: 'R3', detections: [detection({ rule: 'R3', speechChange: { callId: 'now', contributors: [] } })] }));
+    it('says the earlier calls have passed their retention period when no other call can stand in', async () => {
+      const usual = Array.from({ length: 8 }, (_, i) => answered(`u${i}`, day(i * 3), 'Hardly ever or never'));
+      const { app, as, detail } = await seededR3([...usual, ...recent()]);
+      expect((await app.inject({ method: 'PATCH', url: '/api/organization', ...as('admin'), payload: { callMediaRetentionDays: 30 } })).statusCode).toBe(200);
+      expect((await detail()).speechComparison).toMatchObject({ questions: [], usualRecordings: 0, message: expect.stringContaining('retention period for the earlier calls has ended') });
+    });
 
-    const d = (await app.inject({ method: 'GET', url: '/api/cases/r3?locale=en', ...as('staff') })).json();
-    expect(d.speechComparison).toMatchObject({ usualCalls: 8, usualRecordings: 0, recentRecording: true, questions: [], message: expect.stringContaining('no recorded answer') });
+    it('says what is missing when the earlier calls have no recorded answer to compare', async () => {
+      const { detail } = await seededR3([
+        ...Array.from({ length: 8 }, (_, i) => answered(`old${i}`, day(i * 3), null, i % 2 ? { audioUri: undefined } : {})),
+        ...recent(),
+      ]);
+      expect((await detail()).speechComparison).toMatchObject({ usualCalls: 8, usualRecordings: 4, questions: [], message: expect.stringContaining('no recorded answer') });
+    });
+
+    it('still shows the card, with the reason, when the change cannot be found among the loaded calls', async () => {
+      const lost = await seededR3([answered('u0', day(0), 'Hardly ever or never')], { callId: 'gone', contributors: [] });
+      expect((await lost.detail()).speechComparison).toMatchObject({ callId: 'gone', changes: [], questions: [], message: expect.stringContaining('older than the calls') });
+
+      const unrecorded = await seededR3([answered('u0', day(0), 'Hardly ever or never')], null);
+      expect((await unrecorded.detail()).speechComparison).toMatchObject({ callId: null, questions: [], message: expect.stringContaining('does not record which call') });
+    });
   });
 
   it('includes the speech trend oldest first, marking calls left out of the analysis', async () => {

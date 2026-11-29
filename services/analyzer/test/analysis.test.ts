@@ -344,6 +344,8 @@ describe('analyse', () => {
       const r = analyse(input({ transcript: long, review: slowReview, history: [...baseline, ...recent] }));
       const d = r.detections.find((x) => x.rule === 'R3')!;
       expect(d.speechChange).toMatchObject({ callId: '2026-10-02-1' });
+      expect(d.speechChange!.recentCallIds!.at(-1)).toBe('2026-10-02-1');
+      expect(d.speechChange!.recentCallIds!.length).toBeGreaterThanOrEqual(3);
       expect(d.speechChange!.contributors.map((c) => c.feature)).toContain('responseLatencyMs');
     });
 
@@ -483,6 +485,14 @@ describe('F02: answer clips', () => {
       { itemId: 'uls3.left_out', answer: 'Often', startMs: 12000, endMs: 17000, quote: TRANSCRIPT[3]!.text },
     ]);
     expect(r.update.analysis.answers).toEqual([{ date: '2026-10-02', itemId: 'uls3.left_out', option: 2 }]);
+  });
+
+  it('makes no clips for a reconnected call, whose turn times do not follow its first recording', () => {
+    for (const reconnected of [call({ streams: 2 }), call({ extraAudioUris: ['gs://hachi-audio/res-1/2026-10-02-1-2.wav'] })]) {
+      const r = analyse(input({ call: reconnected, audio: parseWav(recording()), review: answered(3) }));
+      expect(r.update.analysis.clips).toBeUndefined();
+      expect(r.update.analysis.answers).toHaveLength(1);
+    }
   });
 
   it('leaves the clips off without a recording, and keeps the answers', () => {

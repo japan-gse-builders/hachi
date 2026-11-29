@@ -50,10 +50,13 @@ export function answerClips(audio: PcmAudio, transcript: Turn[], answers: readon
   const residentSpeech = speechSegments(resident, audio.sampleRate);
   const agentSpeech = speechSegments(agent, audio.sampleRate);
   const starts = responseGaps(residentSpeech, agentSpeech);
+  const recordedMs = (resident.length / audio.sampleRate) * 1000;
   const clips: AnswerClip[] = [];
   for (const a of answers) {
     const turn = transcript[a.turn];
     if (turn?.speaker !== 'resident') continue;
+    // A turn past the end of the recording would otherwise be matched to speech near its end.
+    if (turn.startMs > recordedMs) continue;
     const gap = nearestStart(starts, turn.startMs);
     const answer = screenItem(a.itemId).options[a.option]?.label;
     if (!gap || answer === undefined) continue;
@@ -100,13 +103,20 @@ export interface ComparableCall {
   at: string;
   /** Whether the call has a recording to play. */
   hasRecording: boolean;
+  /** The organization's retention period has ended for this call, so its recording and clips are gone. */
+  expired: boolean;
   clips: AnswerClip[];
 }
 
-/** The R3 change being explained: the call it was measured in, and the features that moved. */
+/**
+ * The R3 change being explained: the call it was measured in, and the features that moved.
+ * `recentCallIds` are the recent calls whose average was compared with the usual range, oldest
+ * first; detections made before they were recorded do not have them.
+ */
 export interface SpeechChange {
   callId: string;
   contributors: FeatureChange[];
+  recentCallIds?: string[];
 }
 
 export interface ComparedAnswer {
@@ -118,30 +128,40 @@ export interface ComparedAnswer {
   endMs: number;
 }
 
-/** One screening question, answered in a usual call and in the call that was flagged. */
+/** One screening question, answered in an earlier, usual call and in one of the recent calls. */
 export interface ComparedQuestion {
   itemId: string;
   /** The question as the resident heard it. */
   question: string;
   usual: ComparedAnswer;
+  /** Whether the usual answer comes from the baseline period itself, rather than a later call before the change. */
+  usualFromBaseline: boolean;
   recent: ComparedAnswer;
 }
 
-/**
- * Why nothing could be compared, as far as the recordings go: a flagged call with no usable answer,
- * usual calls with no answer to the same question, or no question both kinds of call share.
- */
-export type ComparisonGap = 'no_recent_answers' | 'no_usual_answers' | 'no_shared_question';
+/** Why nothing could be compared, in the order the comparison runs into it. */
+export type ComparisonGap =
+  | 'recent_not_found'
+  | 'recent_expired'
+  | 'no_recent_answers'
+  | 'no_usual_calls'
+  | 'usual_expired'
+  | 'no_usual_answers'
+  | 'no_shared_question';
 
 export interface SpeechComparison {
   callId: string;
-  at: string;
+  /** When the flagged call was made; null when it is not among the calls given. */
+  at: string | null;
   changes: FeatureChange[];
-  /** Calls in the usual range (the baseline window). */
+  /** How many recent calls the averages in `changes` are taken over; null when the detection did not record it. */
+  averagedOver: number | null;
+  /** Recent calls found among the calls given, and how many of them still have a recording to play. */
+  recentCalls: number;
+  recentRecordings: number;
+  /** Earlier calls the usual answers can come from, and how many of them still have a recording to play. */
   usualCalls: number;
-  /** Of those, how many have a recording at all. */
   usualRecordings: number;
-  recentRecording: boolean;
   questions: ComparedQuestion[];
   gap: ComparisonGap | null;
 }
@@ -150,42 +170,63 @@ export interface SpeechComparison {
 export const MAX_COMPARED_QUESTIONS = 3;
 
 /**
- * F02: lines up the flagged call's answers with the resident's usual answers to the same questions.
- * "Usual" means the most recent usual call that answered that question. Returns null when the flagged
- * call is not among `calls`, which the caller should treat as nothing to show.
+ * F02: lines up answers from the recent calls behind a speech change with the resident's answers to
+ * the same questions in earlier calls. The flagged call's answers come first. Usual answers come from
+ * calls before the recent ones that no speech change was measured in, from the baseline period when
+ * it still has one and otherwise from the latest earlier call: with a retention period or the
+ * history limit, the baseline period's recordings are often gone.
  */
-export function compareSpeech(change: SpeechChange, calls: ComparableCall[], baseline: { from: string; to: string } | null): SpeechComparison | null {
-  const recent = calls.find((c) => c.callId === change.callId);
-  if (!recent) return null;
-  const usual = baseline
-    ? calls
-        .filter((c) => c.callId !== recent.callId && Date.parse(c.at) >= Date.parse(baseline.from) && Date.parse(c.at) < Date.parse(baseline.to))
-        .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-    : [];
+export function compareSpeech(
+  change: SpeechChange,
+  calls: ComparableCall[],
+  baseline: { from: string; to: string } | null,
+  changedCalls: ReadonlySet<string> = new Set(),
+): SpeechComparison {
+  const byId = new Map(calls.map((c) => [c.callId, c]));
+  const recentIds = change.recentCallIds?.length ? change.recentCallIds : [change.callId];
+  const recent = [change.callId, ...[...recentIds].reverse().filter((id) => id !== change.callId)].flatMap((id) => byId.get(id) ?? []);
+  const recentFrom = Math.min(...recent.map((c) => Date.parse(c.at)));
+  const inBaseline = (c: ComparableCall) =>
+    baseline !== null && Date.parse(c.at) >= Date.parse(baseline.from) && Date.parse(c.at) < Date.parse(baseline.to);
+  const usual = calls
+    .filter((c) => !recentIds.includes(c.callId) && !changedCalls.has(c.callId) && Date.parse(c.at) < recentFrom)
+    .sort((a, b) => Number(inBaseline(b)) - Number(inBaseline(a)) || Date.parse(b.at) - Date.parse(a.at));
+  const playable = (c: ComparableCall) => c.hasRecording && !c.expired;
   const base = {
-    callId: recent.callId,
-    at: recent.at,
+    callId: change.callId,
+    at: byId.get(change.callId)?.at ?? null,
     changes: change.contributors,
+    averagedOver: change.recentCallIds?.length ?? null,
+    recentCalls: recent.length,
+    recentRecordings: recent.filter(playable).length,
     usualCalls: usual.length,
-    usualRecordings: usual.filter((c) => c.hasRecording).length,
-    recentRecording: recent.hasRecording,
+    usualRecordings: usual.filter(playable).length,
   };
-  if (recent.clips.length === 0) return { ...base, questions: [], gap: 'no_recent_answers' };
+  const none = (gap: ComparisonGap): SpeechComparison => ({ ...base, questions: [], gap });
+  const clipsOf = (cs: ComparableCall[]) => cs.filter((c) => !c.expired).flatMap((call) => call.clips.map((clip) => ({ call, clip })));
+
+  if (recent.length === 0) return none('recent_not_found');
+  const recentClips = clipsOf(recent);
+  if (recentClips.length === 0) return none(recent.every((c) => c.expired) ? 'recent_expired' : 'no_recent_answers');
+  if (usual.length === 0) return none('no_usual_calls');
+  const usualClips = clipsOf(usual);
+  if (usualClips.length === 0) return none(usual.every((c) => c.expired) ? 'usual_expired' : 'no_usual_answers');
 
   const questions: ComparedQuestion[] = [];
-  for (const clip of recent.clips) {
+  for (const r of recentClips) {
     if (questions.length >= MAX_COMPARED_QUESTIONS) break;
-    const found = usual.flatMap((c) => c.clips.filter((k) => k.itemId === clip.itemId).map((k) => ({ call: c, clip: k })))[0];
-    if (!found) continue;
+    if (questions.some((q) => q.itemId === r.clip.itemId)) continue;
+    const u = usualClips.find((x) => x.clip.itemId === r.clip.itemId);
+    if (!u) continue;
     questions.push({
-      itemId: clip.itemId,
-      question: questionText(clip.itemId),
-      usual: compared(found.call, found.clip),
-      recent: compared(recent, clip),
+      itemId: r.clip.itemId,
+      question: questionText(r.clip.itemId),
+      usual: compared(u.call, u.clip),
+      usualFromBaseline: inBaseline(u.call),
+      recent: compared(r.call, r.clip),
     });
   }
-  if (questions.length) return { ...base, questions, gap: null };
-  return { ...base, questions, gap: usual.some((c) => c.clips.length > 0) ? 'no_shared_question' : 'no_usual_answers' };
+  return { ...base, questions, gap: questions.length ? null : 'no_shared_question' };
 }
 
 function compared(call: ComparableCall, clip: AnswerClip): ComparedAnswer {
@@ -212,4 +253,11 @@ export function latestSpeechChange(detections: readonly Detection[]): SpeechChan
   if (latest.speechChange) return latest.speechChange;
   const callId = latest.evidence[0]?.callId;
   return callId ? { callId, contributors: [] } : null;
+}
+
+/** Every call a speech change was measured in, which cannot stand for the resident's usual speech. */
+export function changedCalls(detections: readonly Detection[]): Set<string> {
+  return new Set(
+    detections.flatMap((d) => (d.speechChange ? [d.speechChange.callId, ...(d.speechChange.recentCallIds ?? [])] : d.evidence.map((e) => e.callId))),
+  );
 }
