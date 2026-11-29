@@ -804,6 +804,19 @@ describe('family dashboard (FAM-01..04)', () => {
     expect(result.glance.days.at(-1)).toMatchObject({ date: '2026-09-30', domains: expect.any(Object) });
   });
 
+  it('counts a call staff asked for only once it reached the resident', async () => {
+    const { app, as, store } = setup();
+    await store.createResident(makeResident('res-1', { timeZone: 'America/Los_Angeles', callTime: '21:00' }));
+    const get = async () => (await app.inject({ method: 'GET', url: '/api/family/residents/res-1/dashboard?locale=en', ...as('familyPhone') })).json();
+    const at = '2026-10-01T02:00:00.000Z';
+    await store.addCalls([call({ id: 'staff-1', startedAt: at, status: 'failed', trigger: 'staff' })]);
+    expect((await get()).today).toEqual({ status: 'before_call', at: null });
+    await store.updateCall('res-1', 'staff-1', (c) => ({ ...c, status: 'no_answer' }));
+    expect((await get()).today).toEqual({ status: 'before_call', at: null });
+    await store.updateCall('res-1', 'staff-1', (c) => ({ ...c, status: 'completed', conversation: { endedBy: 'resident', at } }));
+    expect((await get()).today).toEqual({ status: 'talked', at });
+  });
+
   it('shows no next call for paused residents and supports English labels', async () => {
     const { app, as, store } = await seeded();
     await store.updateResident('res-1', (r) => ({ ...r, active: false }));
