@@ -76,6 +76,17 @@ describe('a staff-requested call', () => {
     expect(noConsent.telephony.calls.length + demo.telephony.calls.length).toBe(0);
   });
 
+  it('refuses a request made before approval was withdrawn, even once it is given again', async () => {
+    const lastWithdrawal = { at: NOW.toISOString(), by: 'staff-1', revision: 1 };
+    const { deps, store, telephony } = await seeded();
+    await store.updateResident('res-1', (r) => ({ ...r, callConsent: { ...r.callConsent!, accepted: true, lastWithdrawal } }));
+    expect(await placeCall(deps, staff, 0)).toEqual({ outcome: 'skipped', reason: 'consent_required' });
+    expect(telephony.calls).toHaveLength(0);
+    expect((await store.getCall('res-1', STAFF_ID))!.failure!.code).toBe('consent_required');
+    const renewed = await seeded({}, { callConsent: { ...resident('res-1').callConsent!, lastWithdrawal } });
+    expect((await placeCall(renewed.deps, { ...staff, consentRevision: 1 }, 0)).outcome).toBe('placed');
+  });
+
   it.each([
     ['inactive', 'paused', { active: false }],
     ['consent_required', 'consent_required', { callConsent: undefined }],

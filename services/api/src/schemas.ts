@@ -1,4 +1,4 @@
-import { isValidTimeZone, PRIVACY_NOTICE, URGENCIES } from '@hachi/core';
+import { isValidTimeZone, MAX_CALL_MEDIA_RETENTION_DAYS, PRIVACY_NOTICE, URGENCIES } from '@hachi/core';
 import { RESIDENT_PORTRAITS } from '@hachi/store';
 import { z } from 'zod';
 
@@ -42,11 +42,18 @@ const residentFields = {
   portrait: z.enum(RESIDENT_PORTRAITS),
 };
 
+/**
+ * The web app still served while a new API rolls out sends the notice it was built with, so the
+ * previous version is accepted too. Remove it once Hosting serves the current notice.
+ */
+const PREVIOUS_NOTICE_VERSION = '2026-10-09.2';
+
 /** Only the answer and the notice read are client input. Actor and time come from the server. */
 const callConsentSchema = z.object({
   accepted: z.literal(true),
-  noticeVersion: z.literal(PRIVACY_NOTICE.version),
+  noticeVersion: z.enum([PRIVACY_NOTICE.version, PREVIOUS_NOTICE_VERSION]),
 }).strict();
+const consentRevision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
 /** USR-01, USR-02, USR-03 */
 export const residentInputSchema = z.object({
@@ -75,7 +82,14 @@ export const residentPatchSchema = z
     active: z.boolean().optional(),
     /** Staff record what the resident told them; `recordedAt` and `recordedBy` are the server's. */
     shareMood: z.boolean().optional(),
-    callConsent: callConsentSchema.optional(),
+    familySharingRevision: consentRevision.optional(),
+    callConsent: callConsentSchema.extend({ revision: consentRevision.optional() }).optional(),
+    withdrawCallConsent: z.literal(true).optional(),
+    callConsentRevision: consentRevision.optional(),
+  })
+  .refine((patch) => !patch.callConsent || !patch.withdrawCallConsent, {
+    message: 'Record agreement and withdrawal separately',
+    path: ['callConsent'],
   });
 export type ResidentPatch = z.infer<typeof residentPatchSchema>;
 
@@ -143,7 +157,12 @@ const displayName = shortText(100);
 export const organizationCreateSchema = z.object({ name: orgName, timeZone: timeZone.default('Asia/Tokyo') }).strict();
 
 export const organizationPatchSchema = z
-  .object({ name: orgName, timeZone, billingEmail: email.pipe(z.string().max(254)) })
+  .object({
+    name: orgName,
+    timeZone,
+    billingEmail: email.pipe(z.string().max(254)),
+    callMediaRetentionDays: z.number().int().min(1).max(MAX_CALL_MEDIA_RETENTION_DAYS),
+  })
   .partial()
   .strict()
   .refine((p) => Object.keys(p).length > 0, { message: 'Nothing to update' });
