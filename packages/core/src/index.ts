@@ -20,4 +20,5 @@ export * from './screening.js';
 export * from './contactRequest.js';
 export * from './loneliness.js';
 export * from './privacy.js';
+export * from './mask.js';
 export * from './retention.js';

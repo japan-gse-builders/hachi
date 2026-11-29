@@ -4,6 +4,7 @@ import type { Severity } from '../signals';
 import type { FamilyDashboard } from '../types';
 import { LatestCall, TagList, TagTrends } from './FamilyGlance';
 import { FamilyTwoWeeks } from './FamilyTwoWeeks';
+import { PhoneLink } from './PhoneLink';
 import { ResidentAvatar } from './ResidentAvatar';
 import { SeverityChip, SeverityMark } from './Signals';
 
@@ -49,7 +50,7 @@ function TodayCard({ data, now }: { data: FamilyDashboard; now: Date }) {
           {staff.name && <p className="meta">{staff.name}</p>}
           {(staff.phone || staff.email) ? (
             <div className="row">
-              {staff.phone && <a className="button" href={`tel:${staff.phone}`}>Call the care team</a>}
+              {staff.phone && <PhoneLink className="button" phone={staff.phone}>Call the care team</PhoneLink>}
               {staff.email && <a className={`button${staff.phone ? ' ghost' : ''}`} href={`mailto:${staff.email}`}>Email</a>}
             </div>
           ) : <p>Contact details are unavailable.</p>}

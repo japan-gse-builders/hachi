@@ -141,6 +141,11 @@ export function phoneDisplay(e164: string): string {
   return n;
 }
 
+/** The API masks a demo organization's numbers; a masked number cannot be dialled. */
+export function isMaskedPhone(phone: string): boolean {
+  return phone.includes('•');
+}
+
 export function minutes(sec: number | null): string {
   return sec === null ? '' : clock(sec * 1000);
 }

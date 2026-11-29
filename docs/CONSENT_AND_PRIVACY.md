@@ -125,6 +125,8 @@ historical data.
   Notification idempotency keys contain a hash of the address, not the address.
 - **[Code]** Synthetic evaluation and demo residents are stored with `synthetic: true`, have
   made-up names and no contact details, and are never called.
+- **[Code]** A demo organization (ADR 0005) rings and messages only test phones and inboxes whose
+  holders have agreed, as recorded by a Hachi operator, and its screens show phone numbers masked.
 - **[Operational]** Entering only what is needed in the free-text household notes.
 
 ## 5. Recording and transcript retention

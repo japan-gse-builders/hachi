@@ -126,6 +126,18 @@ function UnverifiedNotice({ orgName }: { orgName: string }) {
   );
 }
 
+/** Said on every page, so nobody presenting takes the masked numbers or a refused call for a fault. */
+function DemoNotice({ orgName }: { orgName: string }) {
+  return (
+    <div className="notice demo-notice" role="status">
+      <p>
+        <strong>{orgName} is a demo organization.</strong> Hachi rings and messages only its registered test phones, does not make
+        the daily call, and shows phone numbers masked.
+      </p>
+    </div>
+  );
+}
+
 /**
  * Staff pages act for an organization. Until the account belongs to one it can use, everything
  * but the welcome and account pages sends it to welcome. Pages remount when the organization
@@ -144,6 +156,7 @@ function StaffGuard({ children, needsOrg = true }: { children: ReactNode; needsO
       ) : (
         <Fragment key={current?.orgId ?? 'none'}>
           {needsOrg && current && !current.verified && <UnverifiedNotice orgName={current.orgName} />}
+          {needsOrg && current?.demo && <DemoNotice orgName={current.orgName} />}
           {children}
         </Fragment>
       )}

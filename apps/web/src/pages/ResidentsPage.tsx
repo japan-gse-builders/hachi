@@ -7,10 +7,10 @@ import type { IncompleteAnalyses, Queue, Resident } from '../types';
 import { CallConsentField } from '../components/CallConsentField';
 import { IncompleteAnalysisList } from '../components/IncompleteAnalyses';
 import { CallNowButton } from '../components/CallNowButton';
+import { PhoneLink } from '../components/PhoneLink';
 import { ResidentAvatar } from '../components/ResidentAvatar';
 import { IndicatorBar, SeverityChip, SignalsLegend } from '../components/Signals';
 import { LoadError, Loading } from '../components/States';
-import { phoneDisplay } from '../format';
 import { mayEditDetails, ownerName, ownershipOf } from '../ownership';
 import { hasCallConsent, PRIVACY_NOTICE } from '../privacy';
 import { knownSignals, needsAttention, residentChips } from '../queue';
@@ -168,7 +168,7 @@ export function ResidentsPage() {
           </h3>
           <p className="meta">
             {r.preferredName && <>{r.preferredName} · </>}
-            {r.phone ? <a href={`tel:${r.phone}`}>{phoneDisplay(r.phone)}</a> : <span>{r.synthetic ? 'Demo patient' : 'No phone number'}</span>} · daily call {r.callTime}
+            {r.phone ? <PhoneLink phone={r.phone} /> : <span>{r.synthetic ? 'Demo patient' : 'No phone number'}</span>} · daily call {r.callTime}
           </p>
           {chips.length > 0 && (
             <ul className="residents-chips" aria-label="At a glance">
