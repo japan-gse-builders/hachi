@@ -1,5 +1,5 @@
 import { gatewayVerdict, hasCallConsent } from '@hachi/core';
-import { orgMayContactPeople, type EmergencyLeg, type Resident } from '@hachi/store';
+import { destinationAllowed, mayContactPeople, type EmergencyLeg, type Resident } from '@hachi/store';
 import { scheduleRetry, type CallDeps } from './calls.js';
 import { escapeXml, streamTwiml, TelephonyError } from './twilio.js';
 
@@ -125,6 +125,8 @@ function alertTwiml(deps: CallDeps, r: Resident, ids: CallIds): string {
   );
 }
 
+export const DEMO_LEG_REFUSED = 'Not rung: this is a demo organization, and the number is not one of its registered test phones';
+
 export type TransferOutcome =
   | { outcome: 'skipped'; reason: 'no_emergency' | 'no_contacts' | 'organization_unverified' }
   | { outcome: 'placed'; legs: EmergencyLeg[] }
@@ -138,7 +140,8 @@ export async function emergencyTransfer(deps: CallDeps, ids: CallIds): Promise<T
   const [resident, call] = await Promise.all([deps.store.getResident(ids.residentId), deps.store.getCall(ids.residentId, ids.callId)]);
   if (!resident || !call?.emergency) return { outcome: 'skipped', reason: 'no_emergency' };
   // A call only starts for a verified organization; this holds whatever else comes to create one.
-  if (!(await orgMayContactPeople(deps.store, resident.orgId))) return { outcome: 'skipped', reason: 'organization_unverified' };
+  const org = resident.orgId ? await deps.store.getOrganization(resident.orgId) : null;
+  if (!mayContactPeople(org)) return { outcome: 'skipped', reason: 'organization_unverified' };
   const targets = emergencyTargets(resident);
   if (!targets.length) return { outcome: 'skipped', reason: 'no_contacts' };
 
@@ -148,6 +151,8 @@ export async function emergencyTransfer(deps: CallDeps, ids: CallIds): Promise<T
     targets
       .filter((t) => !placed.has(t.to))
       .map(async (t): Promise<EmergencyLeg> => {
+        // Kept as a leg, so staff can see who was not rung and why.
+        if (!destinationAllowed(org, 'voice', t.to)) return { ...t, error: DEMO_LEG_REFUSED };
         try {
           const { providerCallId } = await deps.telephony.placeCall({
             to: t.to,

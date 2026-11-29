@@ -1,7 +1,35 @@
+import { destinationValue, useDemoDestinations, type DemoDestinationOption } from '../demo';
+import { phoneDisplay } from '../format';
 import type { Resident } from '../types';
 import { PORTRAITS, portraitSrc } from './ResidentAvatar';
 import { StaffInChargeField } from './StaffInChargeField';
 import { callTimeZoneLabel } from '../schedule';
+
+/**
+ * A demo organization's numbers are picked from its test phones, never typed: the browser only
+ * ever has them masked, so the current one is recognised by its masked form.
+ */
+function TestPhoneSelect({ name, label, current, required, destinations }: {
+  name: string;
+  label: string;
+  current: string | undefined;
+  required: boolean;
+  destinations: DemoDestinationOption[];
+}) {
+  const phones = destinations.filter((d): d is DemoDestinationOption & { phone: string } => d.phone !== null);
+  const chosen = phones.find((d) => d.phone === current);
+  return (
+    <label>
+      {label}
+      <select name={name} required={required} defaultValue={chosen ? destinationValue(chosen.id) : ''}>
+        <option value="" disabled={required}>{required ? 'Choose a test phone' : 'None'}</option>
+        {phones.map((d) => (
+          <option key={d.id} value={destinationValue(d.id)}>{d.label} ({phoneDisplay(d.phone)})</option>
+        ))}
+      </select>
+    </label>
+  );
+}
 
 /**
  * The resident's details, the staff member in charge and their family contact, as one set of
@@ -10,14 +38,25 @@ import { callTimeZoneLabel } from '../schedule';
 export function ResidentFields({ resident, timeZone }: { resident?: Resident; timeZone?: string }) {
   const v = resident?.vulnerability;
   const family = resident?.family;
+  const { demo, destinations, error } = useDemoDestinations();
+  if (demo && !destinations) {
+    return error ? <p className="error" role="alert">{error}</p> : <p className="meta">Loading the test phones…</p>;
+  }
   return (
     <>
       <fieldset>
         <legend>Patient</legend>
+        {destinations && (
+          <p className="meta">This is a demo organization: numbers are chosen from its registered test phones, whose holders have agreed to be rung.</p>
+        )}
         <div className="field-grid">
           <label>Full name<input name="name" required maxLength={100} defaultValue={resident?.name} /></label>
           <label>Name Hachi should use<input name="preferredName" required maxLength={50} defaultValue={resident?.preferredName} /></label>
-          <label>Mobile number<input name="phone" type="tel" required placeholder="+819012345678" spellCheck={false} defaultValue={resident?.phone} /></label>
+          {destinations ? (
+            <TestPhoneSelect name="phone" label="Mobile number" current={resident?.phone} required destinations={destinations} />
+          ) : (
+            <label>Mobile number<input name="phone" type="tel" required placeholder="+819012345678" spellCheck={false} defaultValue={resident?.phone} /></label>
+          )}
           <label>Daily call time
             <input name="callTime" type="time" step={60} required defaultValue={resident?.callTime ?? '10:00'} aria-describedby="call-time-hint" />
             <span id="call-time-hint" className="hint">{callTimeZoneLabel(resident?.timeZone ?? timeZone ?? 'Asia/Tokyo')} · Set separately for each patient.</span>
@@ -61,7 +100,11 @@ export function ResidentFields({ resident, timeZone }: { resident?: Resident; ti
         <div className="field-grid">
           <label>Family name<input name="familyName" maxLength={100} defaultValue={family?.name} /></label>
           <label>Relationship<input name="familyRelationship" maxLength={50} placeholder="Daughter" defaultValue={family?.relationship} /></label>
-          <label>Family mobile<input name="familySms" type="tel" placeholder="+819012345678" spellCheck={false} defaultValue={family?.sms} /></label>
+          {destinations ? (
+            <TestPhoneSelect name="familySms" label="Family mobile" current={family?.sms} required={false} destinations={destinations} />
+          ) : (
+            <label>Family mobile<input name="familySms" type="tel" placeholder="+819012345678" spellCheck={false} defaultValue={family?.sms} /></label>
+          )}
           <label>Family email<input name="familyEmail" type="email" spellCheck={false} defaultValue={family?.email} /></label>
         </div>
       </fieldset>

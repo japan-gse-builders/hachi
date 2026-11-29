@@ -14,7 +14,7 @@ import {
   STAFF_REQUEST_HOLD_MS,
   staffCallId,
 } from '@hachi/core';
-import { orgMayContactPeople, type CallRecord, type CallStatus, type Resident, type Store } from '@hachi/store';
+import { destinationAllowed, isDemo, mayContactPeople, type CallRecord, type CallStatus, type Resident, type Store } from '@hachi/store';
 import type { TelephonyConfig } from './config.js';
 import { PLACE_CALL_PATH, type TaskQueue } from '@hachi/cloud';
 import { buildCallTwiml, TelephonyError, type TelephonyProvider } from './twilio.js';
@@ -100,10 +100,14 @@ export async function dispatchDueCalls(deps: CallDeps): Promise<DispatchResult> 
   const residents = await deps.store.listActiveResidents();
   const result: DispatchResult = { checked: residents.length, enqueued: 0, alreadyQueued: 0, errors: [] };
   // Read once per organization per run. `placeCall` checks again: this only saves the task.
+  // A demo organization's test phones ring when someone presses "Call now", not every day.
   const verified = new Map<string, Promise<boolean>>();
   const mayCall = (orgId: string) => {
     let known = verified.get(orgId);
-    if (!known) verified.set(orgId, (known = orgMayContactPeople(deps.store, orgId)));
+    if (!known) {
+      known = (orgId ? deps.store.getOrganization(orgId) : Promise.resolve(null)).then((o) => mayContactPeople(o) && !isDemo(o));
+      verified.set(orgId, known);
+    }
     return known;
   };
 
@@ -140,6 +144,8 @@ export type PlaceCallOutcome =
         | 'synthetic'
         | 'consent_required'
         | 'organization_unverified'
+        | 'demo_scheduled_off'
+        | 'destination_not_allowed'
         | 'already_handled'
         | 'budget_exhausted'
         | 'gateway_unavailable'
@@ -257,11 +263,25 @@ function withoutLease(c: CallRecord): CallRecord {
   return rest;
 }
 
-const REFUSED: Record<'inactive' | 'synthetic' | 'consent_required' | 'organization_unverified' | 'request_lapsed', { code: string; message: string }> = {
+type Refusal =
+  | 'inactive'
+  | 'synthetic'
+  | 'consent_required'
+  | 'organization_unverified'
+  | 'demo_scheduled_off'
+  | 'destination_not_allowed'
+  | 'request_lapsed';
+
+const REFUSED: Record<Refusal, { code: string; message: string }> = {
   inactive: { code: 'paused', message: 'Calls were paused for this resident before the call could be made' },
   synthetic: { code: 'synthetic', message: 'A synthetic demo resident is never called' },
   consent_required: { code: 'consent_required', message: 'The resident has not agreed to calls from Hachi' },
   organization_unverified: { code: 'organization_unverified', message: 'Hachi has not verified this organization yet, so it does not call anyone for it' },
+  demo_scheduled_off: { code: 'demo_scheduled_off', message: 'A demo organization has no daily check-in; its test phones ring only when staff ask' },
+  destination_not_allowed: {
+    code: 'destination_not_allowed',
+    message: 'This is a demo organization, and the number is not one of its registered test phones',
+  },
   // The same code the API reports once the request's hold has run out, so both say the same thing.
   request_lapsed: { code: 'not_placed', message: 'The request lapsed before the call could be made' },
 };
@@ -316,16 +336,21 @@ async function refuseStaffCall(
 export async function placeCall(deps: CallDeps, input: PlaceCallInput, taskRetryCount: number): Promise<PlaceCallOutcome> {
   const r = await deps.store.getResident(input.residentId);
   if (!r) return { outcome: 'skipped', reason: 'inactive' };
-  const refused: keyof typeof REFUSED | null = !r.active
+  const org = r.orgId ? await deps.store.getOrganization(r.orgId) : null;
+  const refused: Refusal | null = !r.active
     ? 'inactive'
     : // Demo residents are not people; whatever number they carry is not theirs to be rung on.
       r.synthetic
       ? 'synthetic'
       : !hasCallConsent(r.callConsent)
         ? 'consent_required'
-        : !(await orgMayContactPeople(deps.store, r.orgId))
+        : !mayContactPeople(org)
           ? 'organization_unverified'
-          : null;
+          : isDemo(org) && !input.staff
+            ? 'demo_scheduled_off'
+            : !destinationAllowed(org, 'voice', r.phone)
+              ? 'destination_not_allowed'
+              : null;
   if (refused) return input.staff ? refuseStaffCall(deps, r, { ...input, staff: input.staff }, refused) : { outcome: 'skipped', reason: refused };
 
   const staff = input.staff;

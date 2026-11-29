@@ -4,7 +4,9 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const port = Number(process.argv[2] || 5190);
+const port = Number(process.argv.slice(2).find((a) => /^\d+$/.test(a)) || 5190);
+// `--demo` shows Sakura Home Care as a demo organization (ADR 0005): masked numbers, test phones.
+const demoMode = process.argv.includes('--demo');
 const requireFromRepo = createRequire(join(root, 'package.json'));
 const { createServer } = await import(pathToFileURL(requireFromRepo.resolve('vite')));
 const { default: react } = await import(pathToFileURL(requireFromRepo.resolve('@vitejs/plugin-react')));
@@ -36,6 +38,14 @@ async function makeApi() {
   // No outbound workers or cloud adapters exist in this harness. The hosted seed keeps phones empty
   // and organizations unverified instead.
   for (const org of data.organizations) { org.verifiedAt = now.toISOString(); org.verifiedBy = 'local-preview'; }
+  if (demoMode) {
+    const at = now.toISOString();
+    const testPhone = (id, label, phone) => ({id, label, phone, holder: 'Local preview', consentedAt: at, recordedBy: 'ops@example.invalid'});
+    data.organizations.find(o => o.id === 'demo-company-sakura').demo = {
+      destinations: [testPhone('phone-a', 'Test phone A', '+819000000001'), testPhone('phone-b', 'Test phone B', '+819000000002')],
+      enabledAt: at, enabledBy: 'ops@example.invalid',
+    };
+  }
   for (const member of data.memberships) member.phone = '+81300000000';
   store.seedAccounts(data);
   for (const resident of data.residents) {

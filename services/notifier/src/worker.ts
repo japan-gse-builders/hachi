@@ -1,6 +1,27 @@
 import { notificationTask, type TaskQueue } from '@hachi/cloud';
-import { NotFoundError, orgMayContactPeople, recordNotificationOnCase, type DeliveryFailure, type OutboxEntry, type Store } from '@hachi/store';
+import {
+  destinationAllowed,
+  isDemo,
+  mayContactPeople,
+  NotFoundError,
+  recordNotificationOnCase,
+  type DeliveryFailure,
+  type Organization,
+  type OutboxEntry,
+  type Store,
+} from '@hachi/store';
 import { DeliveryError, type Senders } from './channels.js';
+
+/**
+ * A push token says nothing about whose phone it is. Tokens are only ever collected from the family
+ * contact's own account, so a push is allowed when that contact is one of the test destinations.
+ */
+async function demoMayReach(store: Store, org: Organization, entry: OutboxEntry): Promise<boolean> {
+  if (entry.channel !== 'push') return destinationAllowed(org, entry.channel, entry.address);
+  const family = (await store.getResident(entry.residentId))?.family;
+  if (entry.recipient !== 'family' || !family?.pushTokens?.includes(entry.address)) return false;
+  return destinationAllowed(org, 'sms', family.sms) || destinationAllowed(org, 'email', family.email);
+}
 
 export interface WorkerDeps {
   store: Store;
@@ -70,8 +91,18 @@ export async function deliver(deps: WorkerDeps, id: string): Promise<DeliveryOut
   // Not held for later: an alert sent days late, once the organization is verified, would mislead.
   // An entry written by a service from before organizations has none of its own; its resident's decides.
   const orgId = entry.orgId || (await store.getResident(entry.residentId))?.orgId;
-  if (!(await orgMayContactPeople(store, orgId))) {
+  const org = orgId ? await store.getOrganization(orgId) : null;
+  if (!mayContactPeople(org)) {
     const error = { code: 'organization_unverified', message: 'Hachi has not verified this organization yet, so it sends nothing for it', retryable: false };
+    await finish({ status: 'skipped', lastError: error });
+    return { outcome: 'skipped', error };
+  }
+  if (isDemo(org) && !(await demoMayReach(store, org, entry))) {
+    const error = {
+      code: 'destination_not_allowed',
+      message: 'This is a demo organization, and the address is not one of its registered test destinations',
+      retryable: false,
+    };
     await finish({ status: 'skipped', lastError: error });
     return { outcome: 'skipped', error };
   }

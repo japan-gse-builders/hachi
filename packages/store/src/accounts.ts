@@ -45,10 +45,61 @@ export interface Organization {
   /** The operator's account, or 'migration' for organizations that existed before self-serve. */
   verifiedBy?: string;
   billing: OrgBilling;
+  /**
+   * Present on an organization used to show Hachi working: it reaches only these test destinations
+   * and screens show phone numbers masked. Set by an operator, never by its staff.
+   */
+  demo?: DemoSettings;
   createdAt: string;
   /** uid of the account that created it, or 'migration'. */
   createdBy: string;
   updatedAt: string;
+}
+
+/** A phone or inbox whose holder has agreed to be rung and messaged by Hachi during demonstrations. */
+export interface DemoDestination {
+  /** Short and stable; what staff pick in the app instead of the number. */
+  id: string;
+  /** What staff see, e.g. "Test phone A". */
+  label: string;
+  /** E.164. */
+  phone?: string;
+  /** Normalized. */
+  email?: string;
+  /** Who carries the device and gave the agreement. */
+  holder: string;
+  consentedAt: string;
+  /** The operator who recorded the agreement. */
+  recordedBy: string;
+}
+
+export interface DemoSettings {
+  destinations: DemoDestination[];
+  enabledAt: string;
+  enabledBy: string;
+}
+
+export type DemoChannel = 'voice' | 'sms' | 'email';
+
+export function isDemo(org: Organization | null | undefined): org is Organization & { demo: DemoSettings } {
+  return !!org?.demo;
+}
+
+/** The registered test destination a number or address belongs to, if any. */
+export function demoDestination(org: Organization | null | undefined, channel: DemoChannel, address: string): DemoDestination | undefined {
+  const want = channel === 'email' ? address.trim().toLowerCase() : address;
+  return org?.demo?.destinations.find((d) => (channel === 'email' ? d.email === want : d.phone === want));
+}
+
+/**
+ * Whether the organization may reach this number or address. Everything is allowed outside a demo
+ * organization (being verified is decided separately, by `mayContactPeople`); inside one, only the
+ * registered test destinations are.
+ */
+export function destinationAllowed(org: Organization | null | undefined, channel: DemoChannel, address: string | undefined): boolean {
+  if (!address) return false;
+  if (!org?.demo) return true;
+  return demoDestination(org, channel, address) !== undefined;
 }
 
 /**
@@ -122,6 +173,7 @@ export type AuditAction =
   | 'organization.updated'
   | 'organization.verified'
   | 'organization.unverified'
+  | 'organization.demo_updated'
   | 'member.joined'
   | 'member.role_changed'
   | 'member.disabled'

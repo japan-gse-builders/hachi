@@ -271,12 +271,13 @@ describe('the signed-in account', () => {
       name: 'Kato',
       phone: null,
       sms: null,
+      phonesMasked: false,
       memberships: [],
       invitations: [{ id: 'i1', orgName: 'Elsewhere Care', orgVerified: true, role: 'member', invitedBy: 'Kimura', expiresAt: pendingInvitation('i1').expiresAt }],
     });
     const staff = (await app.inject({ method: 'GET', url: '/api/me', ...as('staff') })).json();
     expect(staff.memberships).toEqual([
-      { orgId: 'org-1', orgName: 'Sakura Care', timeZone: 'Asia/Tokyo', role: 'owner', status: 'active', orgStatus: 'active', verified: true },
+      { orgId: 'org-1', orgName: 'Sakura Care', timeZone: 'Asia/Tokyo', role: 'owner', status: 'active', orgStatus: 'active', verified: true, demo: false },
     ]);
   });
 
@@ -292,7 +293,7 @@ describe('the signed-in account', () => {
     const { app, as, store, authAdmin } = setup();
     store.seedAccounts({ memberships: [membership('org-2', 'staff', 'member')] });
     const res = await app.inject({ method: 'PATCH', url: '/api/me', ...as('staff'), payload: { name: ' Tanaka Yui ' } });
-    expect(res.json()).toEqual({ name: 'Tanaka Yui', phone: '+81300000000', sms: null });
+    expect(res.json()).toEqual({ name: 'Tanaka Yui', phone: '+81300000000', sms: null, phonesMasked: false });
     expect(authAdmin.names.get('staff-1')).toBe('Tanaka Yui');
     expect((await store.getMembership('org-1', 'staff-1'))?.name).toBe('Tanaka Yui');
     expect((await store.getMembership('org-2', 'staff-1'))?.name).toBe('Tanaka Yui');
@@ -310,12 +311,12 @@ describe('the signed-in account', () => {
     await store.createResident({ ...makeResident('theirs'), owner: { uid: 'staff-2', since: NOW.toISOString() }, staff: { uid: 'staff-2', name: 'Sato', phone: '+81322222222' } });
     const patch = (payload: Record<string, unknown>) => app.inject({ method: 'PATCH', url: '/api/me', ...as('staff'), payload });
     const res = await patch({ name: 'Tanaka', phone: '03-1111-1111', sms: '090-1111-1111' });
-    expect(res.json()).toEqual({ name: 'Tanaka', phone: '+81311111111', sms: '+819011111111' });
+    expect(res.json()).toEqual({ name: 'Tanaka', phone: '+81311111111', sms: '+819011111111', phonesMasked: false });
     expect((await store.getResident('mine'))!.staff).toEqual({ uid: 'staff-1', name: 'Tanaka', phone: '+81311111111', voice: '+81311111111', sms: '+819011111111', email: 'staff@example.org' });
     expect((await store.getResident('legacy'))!.staff).toMatchObject({ uid: 'staff-1', phone: '+81311111111' });
     expect((await store.getResident('theirs'))!.staff.uid).toBe('staff-2');
     // The SMS number can be taken away; the phone number only changed.
-    expect((await patch({ name: 'Tanaka', sms: null })).json()).toEqual({ name: 'Tanaka', phone: '+81311111111', sms: null });
+    expect((await patch({ name: 'Tanaka', sms: null })).json()).toEqual({ name: 'Tanaka', phone: '+81311111111', sms: null, phonesMasked: false });
     expect((await store.getResident('mine'))!.staff.sms).toBeUndefined();
     expect((await patch({ name: 'Tanaka', phone: null })).statusCode).toBe(400);
     expect((await app.inject({ method: 'GET', url: '/api/me', ...as('staff') })).json()).toMatchObject({ phone: '+81311111111', sms: null });
@@ -628,6 +629,7 @@ describe('organization settings', () => {
       timeZone: 'Asia/Tokyo',
       role: 'member',
       verified: true,
+      demo: false,
     });
     const admin = (await app.inject({ method: 'GET', url: '/api/organization', ...as('admin') })).json();
     expect(admin.billing).toEqual({ plan: 'internal', email: 'billing@example.org', limits: { residents: 50, members: 10 } });
