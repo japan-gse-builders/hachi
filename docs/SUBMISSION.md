@@ -111,6 +111,12 @@ URL は <https://hachicall.web.app>。トップはサインイン画面で、職
       国別の許可で有効（2026-11-29 に確認）。会場で鳴らす電話（Kohei Tokorodani、Shuta Suzuki の日本の携帯、
       Shuta Suzuki の米国の携帯）は 3 つとも有効な番号だった。番号はこのリポジトリに書かない。
 - [ ] 米国の携帯には SMS の通知が届かない（SMS は +81 だけ）。電話と通話中の三者通話は届く。
+- [ ] ADR 0005 のコードを本番にデプロイするのと同時に、Japan GSE Care Center（`org-gse-corporation`）を
+      デモ組織にし、上の 3 つの電話をテスト用の電話として登録する。同意は Kohei Tokorodani が 11/29 10:50、
+      Shuta Suzuki が 11/29 11:00（日本と米国の両方）。一覧は Nao の手元の `credentials-demo-destinations.json`
+      （gitignore 済み）で、dry run は通過済み：
+      `node infra/set-demo-destinations.mjs hachicall-nao org-gse-corporation --by 35.xya1@gmail.com --file credentials-demo-destinations.json --apply`。
+      この組織で今電話の対象になっている本物の利用者 2 人は、番号が一覧にないので電話がかからなくなる。
 - [ ] 請求先アカウントとクレジットが決勝の日まで切れない。
 - [ ] ライブデモが動かなかったときは動画に切り替える（動画をローカルにも保存しておく）。
 
