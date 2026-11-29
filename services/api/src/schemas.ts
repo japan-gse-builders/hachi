@@ -42,10 +42,16 @@ const residentFields = {
   portrait: z.enum(RESIDENT_PORTRAITS),
 };
 
+/**
+ * The web app still served while a new API rolls out sends the notice it was built with, so the
+ * previous version is accepted too. Remove it once Hosting serves the current notice.
+ */
+const PREVIOUS_NOTICE_VERSION = '2026-10-09.2';
+
 /** Only the answer and the notice read are client input. Actor and time come from the server. */
 const callConsentSchema = z.object({
   accepted: z.literal(true),
-  noticeVersion: z.literal(PRIVACY_NOTICE.version),
+  noticeVersion: z.enum([PRIVACY_NOTICE.version, PREVIOUS_NOTICE_VERSION]),
 }).strict();
 const consentRevision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 

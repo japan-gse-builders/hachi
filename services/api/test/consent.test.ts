@@ -139,6 +139,17 @@ describe('privacy notice and first-use approval', () => {
     expect((await store.getResident('res-1'))?.callConsent).toBeUndefined();
   });
 
+  it('accepts approval against the previous notice while the web app that shows it is still served', async () => {
+    const { app, as, store } = setup();
+    await store.createResident(makeResident('res-1', { callConsent: undefined }));
+    const previous = { ...answer, noticeVersion: '2026-10-09.2' };
+    const patch = await app.inject({ method: 'PATCH', url: '/api/residents/res-1', ...as('staff'), payload: { callConsent: previous } });
+    expect(patch.statusCode).toBe(200);
+    expect(patch.json().callConsent).toMatchObject({ accepted: true, noticeVersion: '2026-10-09.2' });
+    const create = await app.inject({ method: 'POST', url: '/api/residents', ...as('staff'), payload: residentInput({ callConsent: previous }) });
+    expect(create.statusCode).toBe(201);
+  });
+
   it('lets only staff record a pending resident’s approval', async () => {
     const { app, as, store } = setup();
     await store.createResident(makeResident('res-1', { callConsent: undefined }));
