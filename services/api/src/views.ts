@@ -620,10 +620,15 @@ type FamilyTodayStatus = 'talked' | 'before_call' | 'waiting' | 'calling' | 'mis
 const familyConnected = (c: CallRecord) => c.status === 'completed' && missedReason(attemptOf(c)) === null;
 const noReply = (c: CallRecord) => c.status === 'completed' && c.conversation?.endedBy === 'silent_after_greeting';
 
-/** A missed call needs a recorded attempt. The schedule alone only tells us when a call was due. */
+/**
+ * A missed call needs a recorded attempt. The schedule alone only tells us when a call was due.
+ * As in `buildUnreached`, a call staff asked for counts only once it connected: today's check-in is
+ * the daily call, and a staff call that failed in the morning does not mean the daily call did.
+ */
 function familyToday(calls: CallRecord[], now: Date, timeZone: string, next: Date | null): { status: FamilyTodayStatus; at: string | null } {
   const date = localDate(now, timeZone);
   const attempts = calls
+    .filter((c) => c.trigger !== 'staff' || familyConnected(c))
     .filter((c) => Date.parse(c.startedAt) <= now.getTime() && localDate(new Date(c.startedAt), timeZone) === date)
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   const talked = attempts.find((c) => familyConnected(c) && !noReply(c));
