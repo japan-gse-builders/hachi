@@ -22,12 +22,12 @@ they are heard, the resident's as they finish and Hachi starts to reply. Stresse
 
 | | Answers | Clip on the answer | Clip on another reply | No clip |
 |---|---:|---:|---:|---:|
-| Barged in over the question | 19 | 19 (100.0%) | 0 (0.0%) | 0 (0.0%) |
-| plain | 98 | 98 (100.0%) | 0 (0.0%) | 0 (0.0%) |
-| around | 86 | 86 (100.0%) | 0 (0.0%) | 0 (0.0%) |
-| hedged | 26 | 26 (100.0%) | 0 (0.0%) | 0 (0.0%) |
-| aside | 28 | 28 (100.0%) | 0 (0.0%) | 0 (0.0%) |
-| pardon | 20 | 20 (100.0%) | 0 (0.0%) | 0 (0.0%) |
+| Barged in over the question | 30 | 30 (100.0%) | 0 (0.0%) | 0 (0.0%) |
+| plain | 102 | 102 (100.0%) | 0 (0.0%) | 0 (0.0%) |
+| around | 70 | 70 (100.0%) | 0 (0.0%) | 0 (0.0%) |
+| hedged | 18 | 18 (100.0%) | 0 (0.0%) | 0 (0.0%) |
+| aside | 32 | 32 (100.0%) | 0 (0.0%) | 0 (0.0%) |
+| pardon | 25 | 25 (100.0%) | 0 (0.0%) | 0 (0.0%) |
 
 ## Clips on another reply
 

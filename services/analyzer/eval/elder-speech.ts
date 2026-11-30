@@ -223,6 +223,9 @@ export const MAX_PAUSE_MS = 700;
 const MAX_SENTENCE_PAUSE_MS = 400;
 const MIN_PAUSE_MS = 150;
 
+/** After a phrase of a word or two ("Right then,", "Oh, thingummy,") Chirp already pauses for over a second. */
+const withoutShortPhrasePauses = (s: string) => s.replace(/(^|[,.?!] )((?:[^ ,.?!]+ )?[^ ,.?!]+,) \[pause:\d+ms\]/g, '$1$2');
+
 export interface Said {
   text: string;
   spoken: string;
@@ -346,7 +349,7 @@ export class Voice {
       s = `${s} ${end}`;
     }
     const speakingRate = Math.round(this.p.speakingRate * Math.exp(0.03 * gaussian(this.r)) * (1 - 0.1 * (this.e.gapFactor - 1)) * 1000) / 1000;
-    return { text: heard(t), spoken: tidy(this.pause(s)), speakingRate };
+    return { text: heard(t), spoken: tidy(withoutShortPhrasePauses(this.pause(s))), speakingRate };
   }
 
   /**
@@ -431,7 +434,8 @@ export class Voice {
 
   /**
    * Silent pauses, mostly after a comma, sometimes after a sentence. Never just before a sentence's
-   * last words, which Chirp then says as a question ("... most days. Really?").
+   * last words, which Chirp then says as a question ("... most days. Really?"), nor after a phrase
+   * of a word or two ("Right then,", "But anyway,"), where Chirp already pauses for over a second.
    */
   private pause(s: string): string {
     const tokens = s.split(' ');
@@ -443,7 +447,12 @@ export class Voice {
       if (isMark(prev) || isMark(tokens[i])) continue;
       const end = tokens.findIndex((x, k) => k >= i && /[.?!]$/.test(x));
       if (end >= 0 && end - i < 2) continue;
-      if (/[,;]$/.test(prev)) sites.push({ i, w: 3, sentence: false });
+      if (/[,;]$/.test(prev)) {
+        const before = tokens.slice(0, i - 1).filter((x) => !isMark(x));
+        const from = before.findLastIndex((x) => /[,;.?!]$/.test(x));
+        if (before.length - from <= 2) continue;
+        sites.push({ i, w: 3, sentence: false });
+      }
       else if (/[.?!]$/.test(prev)) sites.push({ i, w: 1, sentence: true });
     }
     const at = new Map<number, number>();

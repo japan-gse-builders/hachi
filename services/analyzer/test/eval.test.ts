@@ -281,7 +281,11 @@ describe('demo residents’ way of speaking', () => {
   it('pauses within turns only after punctuation, never long enough to end an answer clip', () => {
     for (const p of PEOPLE) {
       const ts = replies(p.id, () => true);
-      for (const t of ts) expect(t.spoken).not.toMatch(/(^|[^,.?!]) \[pause:/);
+      for (const t of ts) {
+        expect(t.spoken).not.toMatch(/(^|[^,.?!]) \[pause:/);
+        // Chirp already pauses for over a second after "Right then," and the like.
+        expect(t.spoken).not.toMatch(/(^|[,.?!] )([^ ,.?!]+ ){0,1}[^ ,.?!]+, \[pause:/);
+      }
       const ps = ts.flatMap((t) => pausesIn(t.spoken));
       expect(ps.length).toBeGreaterThan(0);
       expect(Math.max(...ps)).toBeLessThanOrEqual(MAX_PAUSE_MS);
