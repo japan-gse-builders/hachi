@@ -68,6 +68,19 @@ The script creates only missing documents, using stable IDs and a `demoSeed: hac
 marker. Repeating it preserves edits such as call times and roles. A collision with an existing
 document without that marker aborts the whole transaction. It never deletes data.
 
+Because existing calls are kept, the history stops moving forward: a week later the queue shows
+week-old calls. Before a demo, move it to today:
+
+```sh
+npm run build -w @hachi/api
+node infra/refresh-demo-calls.mjs YOUR_PROJECT_ID           # preview
+node infra/refresh-demo-calls.mjs YOUR_PROJECT_ID --apply
+```
+
+It rewrites the seven calls of every patient with the demo marker, matched by name (so a copy of a
+demo patient in another organization is refreshed too), and moves their sample cases to the new
+latest call. Patients, schedules and case statuses are left as they are.
+
 Hosted demo organizations remain unverified, all patients are synthetic, phone numbers are empty,
 and fictional employees use `.example.invalid` email addresses. History is imported and already
 analyzed, with no recording URLs, pending analysis, notifications, or outbox work. The script
