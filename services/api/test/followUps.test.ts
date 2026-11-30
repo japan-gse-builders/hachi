@@ -349,7 +349,7 @@ describe('F03: what staff read on the case', () => {
     expect(JSON.stringify(d.followUps)).not.toContain('kept waking up');
   });
 
-  it('shows the answer of a call that is older than the calls listed on the case', async () => {
+  it('finds the call behind an answer and says when it was', async () => {
     const ctx = await seeded();
     await ctx.store.addCalls([call({ id: 'old-call', startedAt: '2026-09-01T01:00:00.000Z', audioUri: 'gs://hachi-audio/res-1/old-call.wav' }), ...Array.from({ length: 3 }, (_, i) => call({ id: `new-${i}`, startedAt: `2026-09-2${i}T01:00:00.000Z` }))]);
     await ctx.store.mutateCase('case-1', (c) => ({
