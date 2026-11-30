@@ -104,8 +104,8 @@ society」とは言わない（国の数え方によっては日本が 1 位で�
 
 **字幕で補う**：Each call also includes two questions from standard health checklists.
 
-Edith の紹介は `services/analyzer/eval/demo-names.json` の暮らしの状況（「Lives alone. Son Michael phones
-from overseas on Sundays.」）に合わせている。待ち行列のカードにもこの一行が出る。
+Edith の紹介は、一人暮らしの項目と `services/analyzer/eval/demo-names.json` の暮らしのメモ（「Son Michael
+phones from overseas on Sundays.」）に合わせている。画面には「Lives alone · Son Michael phones …」と出る。
 
 Edith の録音は合成の台本なので、挨拶で「AI であること」「録音していること」は言っていない（実際の
 電話では言う）。ナレーションは実際の電話の説明として読む。
@@ -286,14 +286,16 @@ R1/R2 の合成評価（`docs/eval/r12-synthetic.md`）は 100% / 94% と数字�
    すべてぼかす。待ち行列のカードと「Nobody has been reached」の枠には出ない。デモ利用者は連絡先が空。
 4. **Edith の変化した指標を確かめる**（第 5 節のナレーション 2 文目に合わせる）。Time to answer と Stops
    and restarts の両方が変化を示していること。
-5. **Edith の肖像を赤いベレー帽に変える**。動画の Edith は `grandmother-3`（Grandmother in a red beret and
-   brown coat）に決めた。本番は名前から自動で `grandmother-1`（着物姿）が付いているので、Patients で
-   Edith Carter を開き、編集画面の肖像の選択で赤いベレー帽を選んで保存する。
+5. **Edith の肖像を赤いベレー帽にする**。動画の Edith は `grandmother-3`（Grandmother in a red beret and
+   brown coat）に決めた。本番は 2026-11-30 にこの肖像にした。作り直したあとは名前から自動で
+   `grandmother-1`（着物姿）が付くので、Patients で Edith Carter を開き、編集画面の肖像の選択で
+   赤いベレー帽を選んで保存する。
    `infra/assign-portraits.mjs` は肖像がすでにある人を変えないので、あとで実行しても戻らない。Runway などで
    Edith の実写風の映像を作るときも、この肖像を参照画像にする。
 6. **Edith の家族画面の Mood を確かめる**。気分・孤独感の共有は初回承認に含まれる。承認のない利用者では
    Mood のタイルが「Not shared」になり、14 日グリッドから Mood の行が消え、上部の一文は領域から作った
-   汎用の文になる。デモ利用者はこの状態のはず。ナレーションは領域の数も一言の中身も言わないので、
+   汎用の文になる。本番のデモ利用者 3 人には 2026-11-30 に共有の同意を記録したので、Mood が出る
+   （`seed:demo --reset` で作り直すと消えるので付け直す）。ナレーションは領域の数も一言の中身も言わないので、
    どちらでも成り立つ。
 7. **家族画面の「Daily calls are paused」を映さない**。状態の枠の下から撮る（第 7 節を参照）。
 8. **音量と字幕**。通話音声の区間はナレーションを止める。音声は左右で話者が分かれているステレオなので、
