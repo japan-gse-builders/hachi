@@ -62,16 +62,49 @@ URL は <https://hachicall.web.app>。トップはサインイン画面で、職
 ### 審査員のログイン
 
 審査員が自分の Google アカウントで職員側にサインインすると、**空の新しい組織**の持ち主になるだけで、
-患者は何も見えない。そこで審査員専用のアカウントを本番（`hachicall-nao`）に用意した（2026-11-29）。
+患者は何も見えない。そこで審査員用のアカウントを本番（`hachicall-nao`）に用意した。
+
+**デモ用のアカウント（2026-11-30）**：職員 3 人と家族 3 人。デモ組織 Japan GSE Care Center
+（`org-gse-corporation`）の患者が見える。提出フォームにはこの 6 つを書く。
+
+| | メール | 見えるもの |
+|---|---|---|
+| 職員 | `staff1@hachicall.example`〜`staff3@hachicall.example` | Japan GSE Care Center の member。待ち行列・ケース画面・Patients（10 人）が見える |
+| 家族 | `family1@hachicall.example` | Helen Foster、Edith Carter の家族画面 |
+| 家族 | `family2@hachicall.example` | David Mori、Walter Hughes の家族画面 |
+| 家族 | `family3@hachicall.example` | Grace Yamashita、Margaret Ellis の家族画面 |
+
+- パスワードはアカウントごとに別で、Nao の手元の `credentials-demo-accounts.json`（gitignore 済み）にある。
+  **提出フォームにだけ書き、README には書かない**。公開リポジトリに書くと、誰でもサインインしてパスワードを
+  変え、審査員を締め出せる（アカウントページでパスワードを変えられる）。
+- 作り方・締め出されたときの復旧：`node infra/set-demo-accounts.mjs hachicall-nao org-gse-corporation credentials-demo-accounts.json`。
+  もう一度実行すると、全員のパスワードがファイルのものに戻る。職員は member として足す（すでに owner や
+  admin の人は下げない）。
+- 患者は 10 人：
+  - 架空の会社の患者 5 人（Helen Foster、David Mori、Grace Yamashita、Peter Collins、Rose Takeda。
+    Harbor の架空の患者を `demo-gse-patient-1`〜`5` として写した）。
+  - 録音付きの架空の患者 3 人（Edith Carter、Walter Hughes、Margaret Ellis。`seed:demo` で 15 回ずつの合成
+    通話を本番の分析に通した）。
+  - 実機テストの George Bennett と Peter Sugimoto。
+  - 架空の 8 人には、担当職員（staff1〜3）、家族のアカウント、肖像、気分の共有の同意を付けた。Edith の
+    肖像は動画に合わせて `grandmother-3`。
+- 古いテスト利用者 9 人（とそのケース・通知・録音）と、使っていなかった組織 Yume carehome は削除した。
+  Peter Sugimoto の実機テストでできた Immediate action のケースは「テスト通話で、本当の緊急ではない」として
+  閉じた。
+- デモ組織なので、電話がかかるのは登録したテスト用の電話だけで、毎日の電話はかけず、電話番号は伏せて
+  表示する。職員画面の上部に出ていたデモ組織の帯は
+  [#52](https://github.com/japan-gse-builders/hachi/pull/52) で消した。
+- `.example` のドメインはメールを受け取れないので、「Reset my password」や「Email me a sign-in link」を
+  押されても何も起きない。
+
+**以前のアカウント（2026-11-29）**：次の 2 つもそのまま使える。
 
 | | メール | 状態 |
 |---|---|---|
-| 職員 | `judge@hachicall.example` | 架空の 3 社（[DEMO_COMPANIES.md](DEMO_COMPANIES.md)）の member。待ち行列・ケース画面・Patients が見える |
-| 家族 | `judge-family@hachicall.example` | **まだ何も見えない**（下記） |
+| 職員 | `judge@hachicall.example` | 架空の 3 社（[DEMO_COMPANIES.md](DEMO_COMPANIES.md)）と Japan GSE Care Center の member |
+| 家族 | `judge-family@hachicall.example` | Edith Carter の家族画面 |
 
-- パスワードは、作った人の手元の `credentials-judges.json`（gitignore 済み）にある。**提出フォームにだけ
-  書き、README には書かない**。公開リポジトリに書くと、誰でもサインインしてパスワードを変え、審査員を
-  締め出せる（アカウントページでパスワードを変えられる）。
+- パスワードは、作った人の手元の `credentials-judges.json`（gitignore 済み）にある。
 - 作り方：`node infra/create-test-users.mjs hachicall-nao judge@hachicall.example judge-family@hachicall.example credentials-judges.json`
   のあと、`npm run demo:companies -- --project hachicall-nao --viewer-email judge@hachicall.example --apply`。
   同じコマンドをもう一度実行すると、パスワードだけが作り直される（締め出されたときの復旧方法）。
@@ -80,30 +113,21 @@ URL は <https://hachicall.web.app>。トップはサインイン画面で、職
   すべて見える。担当でない患者は編集できない。
 - 3 社は未検証の組織のままにしてある。審査員が患者を追加しても、Hachi は電話もメッセージも送らない。
   画面の上部に「Hachi has not verified … yet」の帯が出るが、これは正しい表示。
-- `.example` のドメインはメールを受け取れないので、「Reset my password」や「Email me a sign-in link」を
-  押されても何も起きない。
 
-**家族のアカウント**：家族画面は、検証済みの組織の患者しか出さない（よその組織が勝手に家族のメールを
-登録できないようにするため）。架空の 3 社は未検証なので、今は家族のアカウントに何も見えない。
+**家族画面と組織の検証**：家族画面は、検証済みの組織の患者しか出さない（よその組織が勝手に家族のメールを
+登録できないようにするため）。架空の 3 社は未検証なので、家族のアカウントには出ない。家族のアカウントが
+見るのはデモ組織（[ADR 0005](adr/0005-demo-organizations.md)）の患者で、各患者の Family access に
+メールを足してある。家族の連絡先（通知の宛先）ではないので、誰にも通知は行かない。架空の 3 社のどれかを
+検証する案は採らない（審査員が本物の番号で患者を追加して「Call now」を押すと、本当に電話がかかる）。
 
-2026-11-29 にデモ組織（[ADR 0005](adr/0005-demo-organizations.md)）が本番に入ったので、Japan GSE Care
-Center の架空の患者 Edith Carter（`demo-syn-c1`）の Family access に `judge-family@hachicall.example` を
-足した。家族の連絡先（通知の宛先）ではないので、誰にも通知は行かない。Edith に担当職員がいないため画面から
-は足せず、Firestore に直接書いて監査ログ（`resident.family_access_granted`、actor は operator）を残した。
-架空の 3 社のどれかを検証する案は採らない（審査員が本物の番号で患者を追加して「Call now」を押すと、本当に
-電話がかかる）。
+- [x] デモ利用者を作り直して通話を今日の日付にした（2026-11-30、`seed:demo`。45 回の通話すべてを分析し、
+      Edith と Walter に R3 のケースができた）。
+- [ ] 録音付きの 3 人の最後の通話は 11/30。日がたつと家族画面の「Today's call」が空になり、14 日の表も
+      古くなるので、審査の直前にもう一度作り直す。`seed:demo --reset` は担当・Family access・肖像・同意も
+      消すので、作り直したあとで付け直す。
+- [x] 家族のサインインを提出フォーム用の表（上）と README に足した。
 
-家族のアカウントでサインインすると Edith の家族画面が開き、職員の番号も伏せられている。ただし**中身が
-ほぼ空**（「No call scheduled today」、直近 14 日の通話なし）。Edith の架空の通話は 10 月に作ったもので、
-14 日より古いため。
-
-- [ ] デモ利用者を作り直して通話を今日の日付にする：
-      `npm run seed:demo -w @hachi/analyzer -- --reset --org org-gse-corporation --family-login-of demo-syn-c1`
-      （DEMO_SCRIPT.md の「収録前のチェックリスト」2 番。Gemini と Text-to-Speech を使う）。作り直すと
-      Family access も消えるので、そのあとで `judge-family@hachicall.example` を足し直す。
-- [ ] 家族画面に中身が出たら、提出フォームと README に家族のサインインを足す。
-
-決勝のあとで 2 つのアカウントを無効にする。
+決勝のあとで、ここに書いたアカウントをすべて無効にする。
 
 ### 決勝の日まで止めないためのチェック
 
