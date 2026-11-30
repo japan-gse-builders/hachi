@@ -56,6 +56,8 @@ export interface ScriptedTurn {
   spoken: string;
   /** Silence between the end of the previous turn and the start of this one. */
   gapBeforeMs: number;
+  /** Starts over the end of the previous turn and cuts it off (`gapBeforeMs` is negative). */
+  interrupts?: boolean;
 }
 
 export interface ScriptedCall {
