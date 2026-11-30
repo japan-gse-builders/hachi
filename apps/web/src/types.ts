@@ -249,9 +249,41 @@ export interface CaseDetail {
   /** Missing from servers older than the speech chart; null until the resident has a baseline. */
   speechBaseline?: SpeechBaseline | null;
   screening?: Screening;
+  /** F03: the questions asked for on this case, newest first. Missing from servers older than it. */
+  followUps?: FollowUpItem[];
+  followUpOptions?: { id: string; label: string }[];
+  followUpState?: 'available' | 'open' | 'closed' | 'emergency' | 'disabled';
   events: { at: string; actorUid: string; type: string; reason?: string; from?: string | number | null; to?: string | number | null }[];
   statusOptions: { value: string; label: string }[];
   urgencyOptions: { value: string; label: string; meaning: string }[];
+}
+
+export type FollowUpStatus = 'proposed' | 'approved' | 'asked' | 'answered' | 'unconfirmed' | 'discarded';
+
+/** F03, staff only: a question Hachi is asked to put to the resident on a later call. */
+export interface FollowUpItem {
+  id: string;
+  topics: { id: string; label: string }[];
+  question: string;
+  summary: string;
+  status: FollowUpStatus;
+  statusLabel: string;
+  createdAt: string;
+  createdBy: string;
+  approvedAt: string | null;
+  approvedBy: string | null;
+  attemptsLeft: number;
+  discardable: boolean;
+  askedAt: string | null;
+  result: {
+    at: string;
+    outcome: 'answered' | 'no_answer' | 'not_reached' | 'not_reviewed';
+    text: string;
+    quote: string | null;
+    startMs: number | null;
+    callAt: string | null;
+    audioUrl: string | null;
+  } | null;
 }
 
 export interface StaffTag extends TagLabel {

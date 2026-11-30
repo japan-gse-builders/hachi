@@ -46,6 +46,10 @@ const EVENT_TYPE: Record<string, string> = {
   rank_changed: 'Rank adjusted',
   status_changed: 'Status changed',
   closed: 'Closed',
+  follow_up_approved: 'Follow-up question approved',
+  follow_up_discarded: 'Follow-up question discarded',
+  follow_up_answered: 'Follow-up answered',
+  follow_up_unconfirmed: 'Follow-up not confirmed (未確認)',
 };
 
 export function eventLabel(type: string): string {

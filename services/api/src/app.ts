@@ -37,6 +37,8 @@ import {
   type Store,
 } from '@hachi/store';
 import { buildHeldRequests } from './contactRequests.js';
+import { registerFollowUpRoutes } from './followUps.js';
+import type { QuestionWriter } from './questionWriter.js';
 import { HttpError } from './errors.js';
 import {
   addPushToken,
@@ -104,6 +106,11 @@ export interface AppDeps {
    * route answers 503, which is what local development wants.
    */
   calls?: { queue: TaskQueue; cooldownMs: number };
+  /**
+   * F03: words the follow-up questions staff ask for. Without it the routes answer 503 and the case
+   * page does not offer the question, which is what local development wants.
+   */
+  followUps?: { writer: QuestionWriter };
 }
 
 export { HttpError, ORG_HEADER };
@@ -699,7 +706,19 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       store.listCalls(c.residentId, { limit: HISTORY_CALLS }),
       store.listCaseEvents(c.id),
     ]);
-    return buildCaseDetail(c, r, residentCases, calls, events, signer, now(), localeOf(req));
+    return buildCaseDetail(c, r, residentCases, calls, events, signer, now(), localeOf(req), { followUps: Boolean(deps.followUps?.writer) });
+  });
+
+  registerFollowUpRoutes(app, {
+    store,
+    ...(deps.followUps ? { writer: deps.followUps.writer } : {}),
+    ...(deps.spend ? { spend: deps.spend } : {}),
+    now,
+    newId,
+    requireStaff,
+    audit: auditAs,
+    signer,
+    localeOf,
   });
 
   app.post<{ Params: { id: string } }>('/api/cases/:id/claim', async (req) => {

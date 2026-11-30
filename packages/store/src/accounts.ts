@@ -138,7 +138,8 @@ export type AuditAction =
   | 'resident.family_access_granted'
   | 'resident.family_access_revoked'
   | 'resident.contact_request_decided'
-  | 'case.updated';
+  | 'case.updated'
+  | 'case.follow_up';
 
 export type AuditTargetType = 'organization' | 'member' | 'invitation' | 'resident' | 'case';
 

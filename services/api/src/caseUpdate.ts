@@ -1,4 +1,4 @@
-import { effectiveUrgency } from '@hachi/core';
+import { discardFollowUp, effectiveUrgency } from '@hachi/core';
 import type { CaseEvent, CaseMutation, StoredCase } from '@hachi/store';
 import type { StaffPrincipal } from './auth.js';
 import { HttpError } from './errors.js';
@@ -41,6 +41,15 @@ export function applyStaffUpdate(
       event({ type: 'closed', from: c.status, to: 'closed', reason: update.reason, outcome: update.outcome });
       c.outcome = update.outcome;
       c.closedAt = at;
+      // A question nobody has put yet was meant for this case as it was: it is not asked after it closes,
+      // nor, if the case is reopened weeks later, in a context nobody approved it for.
+      if (c.followUps?.some((f) => f.status === 'proposed' || f.status === 'approved')) {
+        c.followUps = c.followUps.map((f) => {
+          if (f.status !== 'proposed' && f.status !== 'approved') return f;
+          if (f.status === 'approved') event({ type: 'follow_up_discarded', reason: `“${f.question}” was not asked: the case was closed.` });
+          return discardFollowUp(f, at);
+        });
+      }
     } else {
       event({ type: 'status_changed', from: c.status, to: update.status, reason: update.reason });
       if (c.status === 'closed') {

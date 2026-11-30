@@ -14,7 +14,7 @@ import {
   type SpendSettings,
   type TimingSource,
 } from '@hachi/core';
-import { NotFoundError, recordContactRequest, recordDetections, recordLonelinessNotice, type CallRecord, type Store } from '@hachi/store';
+import { findAskedFollowUp, NotFoundError, recordContactRequest, recordDetections, recordLonelinessNotice, settleFollowUp, type CallRecord, type Store } from '@hachi/store';
 import { analyse } from './analysis.js';
 import { ReviewError, type CallReviewer, type ModelReview } from './model.js';
 import { measureRecording, type RecordingSource, type SpeechListener } from './voice.js';
@@ -111,6 +111,9 @@ async function withoutRepeats(store: Store, call: CallRecord, detections: Detect
   );
 }
 
+/** How long after the last stream of a call ended it is taken to be over, if telephony never said so. */
+const FOLLOW_UP_OVER_AFTER_MS = 5 * 60 * 1000;
+
 /**
  * QUE-02, FAM-03, DET-01..04, SPK-01..04, CNV-07: analyses one finished call. `attempt` is the
  * Cloud Tasks retry count; after `modelAttempts` the call is finished without the model, so an
@@ -158,6 +161,8 @@ export async function analyzeCall(deps: WorkerDeps, ref: CallRef, attempt = 0): 
     const { recordings, listener } = deps;
     const audioUri = call.source !== 'imported' && spoke && recordings && listener ? call.audioUri : undefined;
     let stored = false;
+    // F03: the approved question this call was told to put, if any. Staff-requested and imported calls are never told one.
+    const askedFollowUp = call.source !== 'imported' && call.trigger !== 'staff' ? await findAskedFollowUp(store, ref.residentId, call.id) : null;
     const [reviewed, measured] = await Promise.allSettled([
       spoke
         ? deps.reviewer.review({
@@ -170,6 +175,7 @@ export async function analyzeCall(deps: WorkerDeps, ref: CallRef, attempt = 0): 
               call.trigger === 'staff'
                 ? []
                 : itemsForCall(resident.serviceStartedAt.slice(0, 10), call.localDate ?? localDate(new Date(call.startedAt), resident.timeZone)),
+            ...(askedFollowUp ? { followUp: { question: askedFollowUp.followUp.question } } : {}),
             // Charged, not reserved. The call has already happened; reviewing it is not something
             // the budget is allowed to refuse, only something it has to know about.
             onUsage: (t) => void chargeTokens(deps, t),
@@ -252,7 +258,20 @@ export async function analyzeCall(deps: WorkerDeps, ref: CallRef, attempt = 0): 
       if (deps.notifications && queued.length) await requestDelivery(deps.notifications, queued);
     }
 
-    await release(result.update, transcript.length);
+    // F03: settled from this call, once it has been read. An error here leaves the call unreleased and
+    // the task is retried, which is safe: settling a question that is already settled changes nothing.
+    // A conversation can reconnect after the first stream ends, so "no answer" is only said of a call
+    // that is over: telephony has stamped its end, or the last stream ended a good while ago.
+    // A question left open on a call that may not be over keeps the call pending, so that the sweep
+    // comes back to it once the call is over; otherwise nothing would ever settle it.
+    let stillOpen = false;
+    if (askedFollowUp) {
+      const over = Boolean(call.endedAt) || !call.conversation || now.getTime() - Date.parse(call.conversation.at) >= FOLLOW_UP_OVER_AFTER_MS;
+      const settled = await settleFollowUp(store, askedFollowUp, call.id, transcript, review?.followUp, now, deps.newId, over);
+      stillOpen = !over && (settled === null || settled.status === 'asked');
+    }
+
+    await release(result.update, stillOpen ? undefined : transcript.length);
     const errors = [modelError, voiceError].filter((e): e is string => !!e);
     return {
       outcome: 'analyzed',

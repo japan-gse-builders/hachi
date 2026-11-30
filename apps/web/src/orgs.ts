@@ -121,6 +121,8 @@ export function timeZoneOptions(current?: string): string[] {
 
 export const PLAN_LABEL: Record<'trial' | 'internal', string> = { trial: 'Trial', internal: 'Hachi internal' };
 
+const FOLLOW_UP_STEP: Record<string, string> = { drafted: 'Drafted', redrafted: 'Drafted again', approved: 'Approved', discarded: 'Discarded' };
+
 /** What happened, in a sentence an admin can scan. */
 export function describeAudit(e: AuditEntry): string {
   const who = e.target?.label ?? e.target?.id ?? '';
@@ -169,6 +171,8 @@ export function describeAudit(e: AuditEntry): string {
       return `${d.decision === 'approve' ? 'Approved' : 'Rejected'} a message ${who} asked for${d.by === 'family' ? ', as their family' : ''}`;
     case 'case.updated':
       return `Updated a case (${String(d.fields ?? '').split(',').join(', ')})`;
+    case 'case.follow_up':
+      return `${FOLLOW_UP_STEP[String(d.step)] ?? 'Changed'} a follow-up question on a case`;
     default:
       return e.action;
   }

@@ -13,6 +13,7 @@ import {
   describeAnalysisGaps,
   domainStatus,
   effectiveUrgency,
+  FOLLOW_UP_TOPICS,
   hasCallConsent,
   KIHON_DOMAIN_LABELS,
   LIFE_DOMAINS,
@@ -50,6 +51,7 @@ import {
 } from '@hachi/core';
 import { lonelinessFor, type CallRecord, type CallWellbeing, type CaseEvent, type Resident, type ResidentPortrait, type StoredCase } from '@hachi/store';
 
+import { followUpAvailability, followUpView } from './followUps.js';
 export interface MediaSigner {
   /** Returns a short-lived HTTPS URL for a gs:// recording. */
   sign(gsUri: string): Promise<string>;
@@ -387,6 +389,7 @@ export async function buildCaseDetail(
   signer: MediaSigner,
   now: Date,
   locale: Locale,
+  features: { followUps?: boolean } = {},
 ) {
   const open = residentCases.filter((x) => x.status !== 'closed');
   const p = prioritizeStored(c, open.some((x) => x.id === c.id) ? open : [...open, c], r, now, locale);
@@ -483,6 +486,10 @@ export async function buildCaseDetail(
       .reverse(),
     speechBaseline: speechBaselineView(calls, r.serviceStartedAt),
     screening: screeningView(r, calls, now),
+    // F03, staff only: the questions asked for on this case, newest first, and whether another can be.
+    followUps: await Promise.all([...(c.followUps ?? [])].reverse().map((f) => followUpView(f, calls, signer, locale, now))),
+    followUpOptions: FOLLOW_UP_TOPICS.map((t) => ({ id: t.id, label: t.label[locale] })),
+    followUpState: followUpAvailability(c, features.followUps === true),
     events,
     // The update form offers every state and level, so their names come from here too rather than
     // being written a second time in the app, where they would drift and stay English.

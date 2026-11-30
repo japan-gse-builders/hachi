@@ -83,6 +83,7 @@ historical data.
 | Call recordings | Yes, on the case page (signed URL valid 15 minutes) | **No** | [Code] API |
 | Transcripts and quoted evidence | Yes | **No** | [Code] API |
 | Speech analysis (R3 features, baseline, trend) | Yes | **No** | [Code] API |
+| Follow-up questions staff asked Hachi to put on the next call, and the resident's answers recorded against them | Yes | **No** (what is said in a call can still appear in its summary) | [Code] API |
 | Short plain-language summary per call | Yes | With mood-sharing approval (last 14 days) | [Code] API |
 | Mood status and loneliness updates | Yes | With mood-sharing approval | [Code] API / analyzer |
 | Call times, connected or not, duration | Yes | Yes (last 14 days) | [Code] API |
@@ -105,6 +106,15 @@ historical data.
   headlines and free-text summaries, which can contain emotional information. The family view
   hides the Mood area. Family-visible tags, call times, alerts and neutral emergency follow-up
   messages remain available; transcripts and speech analysis remain staff-only in all cases.
+- **[Code]** A follow-up question (F03) is asked only after a member of staff has approved its exact
+  wording. It is chosen from a fixed list of topics, drafted by the model without the resident's name
+  or any free text, and checked by code (a plain question, no instructions, no medical or measuring
+  wording) before staff see it. It is asked once on the next scheduled call, never on an emergency
+  case, and the answer is added to the case with the resident's own words. A question that is not
+  answered stays marked 未確認 (not confirmed); the family API never returns the question, the
+  answer or its recording. The call itself is still summarised like any other call, so what the
+  resident said in answer can appear in the call summary that family see once they have approved
+  mood sharing. The activity log records that a question was approved or discarded, not its text.
 - **[Operational]** Deciding who is given a staff account, and removing it when they leave.
 
 ## 4. Data minimisation

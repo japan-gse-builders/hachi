@@ -50,6 +50,12 @@ export interface CallKind {
    * because an unexpected call from an AI is otherwise easy to take for bad news or a scam.
    */
   unscheduled?: boolean;
+  /**
+   * F03: a question the care team asked to have put to the resident, approved word for word. It is
+   * only ever set from a stored, approved follow-up: nothing the model or the resident said can
+   * reach the prompt through here.
+   */
+  followUp?: string;
 }
 
 /** CNV-02 / CNV-03 / CNV-05: the persona, the call flow and the safety rules. */
@@ -78,6 +84,7 @@ export function buildSystemInstruction(
     '3. Ask what they have eaten today, and whether they have been eating as usual, for example yesterday. Ask what they have had to drink as well, in the same friendly way.',
     '4. Ask one or two friendly questions about their day, such as sleep, plans, or something they enjoy, and let them talk.',
     `5. Work today's set questions into the conversation, one at a time, where they fit. ${items.length ? 'They are listed below.' : kind.unscheduled ? 'There are none on this call; they belong to the daily call.' : 'There are none today.'}`,
+    ...(kind.followUp ? [`5a. Before step 6, put the one extra question given below under "One more question for ${name}", once, in exactly its words.`] : []),
     `6. After about three to five minutes, ask exactly: "${END_QUESTION}" and wait for the answer. If they say yes, or tell you themselves that they want to finish, thank them, say goodbye, and then call end_call. If they want to keep talking, carry on a little longer.`,
     '   Never decide on your own that the call is over: end_call only works once they have said so.',
     '',
@@ -104,6 +111,13 @@ export function buildSystemInstruction(
       "Today's set questions. These are standard care questions, so ask each one in exactly these words and then read out the answers and let them choose. Do not reword a question, do not add examples of your own, and do not explain why you are asking unless they ask. Space them out, and if an answer needs a moment of warmth, give it before moving on:",
       ...items.map(askLine),
       'If they will not answer one, leave it and do not press. Never guess an answer on their behalf.',
+    );
+  }
+  if (kind.followUp) {
+    lines.push(
+      '',
+      `One more question for ${name}, which ${name}'s care team asked you to put today. Ask it once, after the usual check-in questions and in a natural pause, in exactly these words, and then listen: "${kind.followUp}"`,
+      "Do not reword it, do not say who asked it or why, and do not add examples or answer options. If they do not answer or change the subject, leave it and do not ask it again. If the conversation so far shows you have already asked it, do not ask it again. Never mention that this question was prepared for them.",
     );
   }
   if (prior?.facts.length) {

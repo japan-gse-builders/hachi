@@ -13,7 +13,7 @@ import {
   type ScreenItem,
   type Turn,
 } from '@hachi/core';
-import type { CallRecord, ConversationEnd, EndChecks, Resident, Store } from '@hachi/store';
+import { claimFollowUp, type CallRecord, type ConversationEnd, type EndChecks, type Resident, type Store } from '@hachi/store';
 import { concatPcm, decodeMuLaw, Downsampler, encodeMuLaw, Upsampler } from './audio.js';
 import type { EmergencyInput, EmergencyPresence, EmergencyRaiser } from './emergency.js';
 import type { LiveConnector, LiveHandlers, LiveSession, ToolCall, ToolScheduling } from './live.js';
@@ -153,6 +153,8 @@ export class CallSession {
   private previousTurns: Turn[] = [];
   private prior?: PriorContext;
   private items: readonly ScreenItem[] = [];
+  /** F03: the approved question this call was handed, to be put once. */
+  private followUp?: string;
   /** Staff asked for this call; it comes outside the daily schedule (issue #13). */
   private unscheduled = false;
   private offsetMs = 0;
@@ -310,6 +312,19 @@ export class CallSession {
       resident.serviceStartedAt.slice(0, 10),
       call.localDate ?? localDate(new Date(), resident.timeZone),
     );
+    // F03: one approved question per call, handed out in a transaction, so a reconnected stream gets
+    // the same one back and no other call can be given it. A fault here must not cost the call.
+    if (!this.unscheduled) {
+      try {
+        const claimed = await claimFollowUp(this.deps.store, residentId, callId, new Date());
+        if (claimed) {
+          this.followUp = claimed.followUp.question;
+          this.deps.log.info({ ...this.ids, caseId: claimed.caseId, followUp: claimed.followUp.id }, 'follow-up question handed to the call');
+        }
+      } catch (err) {
+        this.deps.log.warn({ ...this.ids, err: (err as Error).message }, 'could not load the follow-up question');
+      }
+    }
     try {
       const recent = await this.deps.store.listCalls(residentId, { limit: 8 });
       this.prior = priorContext(recent.filter((c) => c.id !== callId));
@@ -396,7 +411,7 @@ export class CallSession {
         handle ? [] : [...this.previousTurns, ...this.transcript()],
         this.prior,
         this.items,
-        { unscheduled: this.unscheduled },
+        { unscheduled: this.unscheduled, ...(this.followUp ? { followUp: this.followUp } : {}) },
       ),
       ...(handle ? { resumeHandle: handle } : {}),
     });
