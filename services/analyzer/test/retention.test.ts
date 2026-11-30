@@ -1,4 +1,4 @@
-import { setCallMediaRetention } from '@hachi/core';
+import { setCallMediaRetention, type FollowUp } from '@hachi/core';
 import { MemoryStore, type CallRecord, type Organization, type StoredCase } from '@hachi/store';
 import type { Storage } from 'firebase-admin/storage';
 import { describe, expect, it, vi } from 'vitest';
@@ -29,6 +29,17 @@ function caseFor(oldCall: CallRecord, recent: CallRecord): StoredCase {
       summary: 'Staff should check in.',
       evidence: [{ callId: oldCall.id, quote: 'Expired quoted words' }, { callId: recent.id, quote: 'Current quoted words' }],
     }],
+    followUps: [answeredIn(oldCall.id, 'f-old', 'Expired answer words'), answeredIn(recent.id, 'f-recent', 'Current answer words')],
+  };
+}
+
+/** F03: an answered follow-up question; its quote is the resident's own words from that call. */
+function answeredIn(callId: string, id: string, quote: string): FollowUp {
+  return {
+    id, topics: ['sleep'], question: 'Did you sleep well last night?', summary: 'Checks how they slept.', status: 'answered',
+    createdAt: oldTime, createdBy: { uid: 'staff-1', name: 'Tanaka' }, approvedAt: oldTime, approvedBy: { uid: 'staff-1', name: 'Tanaka' }, attempts: 1,
+    askedCallId: callId,
+    result: { at: oldTime, outcome: 'answered', callId, answer: 'Slept badly.', quote, startMs: 1000, endMs: 4000 },
   };
 }
 
@@ -105,6 +116,10 @@ describe('scheduled call media cleanup', () => {
     expect((await store.getCase('case-1'))!.detections[0]!.evidence).toEqual([
       { callId: past.id, quote: '' }, { callId: recent.id, quote: 'Current quoted words' },
     ]);
+    // The resident's own words from a follow-up answer go with the transcript; what they said, in a sentence, stays.
+    const [oldAnswer, recentAnswer] = (await store.getCase('case-1'))!.followUps!;
+    expect(oldAnswer!.result).toEqual({ at: oldTime, outcome: 'answered', callId: past.id, answer: 'Slept badly.' });
+    expect(recentAnswer!.result).toMatchObject({ quote: 'Current answer words', startMs: 1000 });
     expect(await store.getCall('res-1', 'recent')).toEqual(recent);
     expect(await sweepCallMedia(store, { deleteCallRecordings }, NOW)).toEqual({ purged: 0, errors: [] });
     expect(deleteCallRecordings).toHaveBeenCalledTimes(1);

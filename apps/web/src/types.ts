@@ -261,9 +261,45 @@ export interface CaseDetail {
   /** F02: R3 cases only. Missing from servers older than the comparison, and null for other cases. */
   speechComparison?: SpeechComparison | null;
   screening?: Screening;
+  /** F03: the questions asked for on this case, newest first. Missing from servers older than it. */
+  followUps?: FollowUpItem[];
+  followUpOptions?: { id: string; label: string }[];
+  followUpState?: 'available' | 'open' | 'closed' | 'emergency' | 'disabled';
   events: { at: string; actorUid: string; type: string; reason?: string; from?: string | number | null; to?: string | number | null }[];
   statusOptions: { value: string; label: string }[];
   urgencyOptions: { value: string; label: string; meaning: string }[];
+}
+
+export type FollowUpStatus = 'proposed' | 'approved' | 'asked' | 'answered' | 'unconfirmed' | 'discarded';
+
+/** F03, staff only: a question Hachi is asked to put to the resident on a later call. */
+export interface FollowUpItem {
+  id: string;
+  topics: { id: string; label: string }[];
+  question: string;
+  summary: string;
+  status: FollowUpStatus;
+  statusLabel: string;
+  createdAt: string;
+  createdBy: string;
+  approvedAt: string | null;
+  approvedBy: string | null;
+  attemptsLeft: number;
+  discardable: boolean;
+  askedAt: string | null;
+  result: {
+    at: string;
+    outcome: 'answered' | 'no_answer' | 'not_reached' | 'not_reviewed';
+    text: string;
+    /** The resident's words; empty once the call's retention period has ended. */
+    quote: string | null;
+    callId: string | null;
+    startMs: number | null;
+    endMs: number | null;
+    callAt: string | null;
+    recordingAvailable: boolean;
+    media: CallMedia;
+  } | null;
 }
 
 export interface StaffTag extends TagLabel {

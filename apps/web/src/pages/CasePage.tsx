@@ -7,6 +7,7 @@ import { PhoneLink } from '../components/PhoneLink';
 import { CaseCalls } from '../components/CaseCalls';
 import { CaseDecision } from '../components/CaseDecision';
 import { CaseAbout, CaseHistory, CaseNotifications } from '../components/CaseRecords';
+import { FollowUpSection } from '../components/FollowUpCard';
 import { ResidentAvatar } from '../components/ResidentAvatar';
 import { expiredMediaLabel, isMediaExpired, RecordingPlayer } from '../components/RecordingPlayer';
 import { SpeechCompareCard } from '../components/SpeechCompareCard';
@@ -271,6 +272,7 @@ function CaseView({ id }: { id: string }) {
             <CaseDecision detail={detail} onSave={save} />
           </div>
         </details>
+        <FollowUpSection detail={detail} onChanged={() => load()} />
         <details className="disclosure case-section">
           <summary>Call history and transcripts</summary>
           <div className="disclosure-body stack">

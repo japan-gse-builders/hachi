@@ -1123,3 +1123,93 @@ it('does not let end_call skip the checks or erase an exhausted-silence ending',
     expect((await ctx.store.getCall(IDS.residentId, IDS.callId))!.conversation).toMatchObject({ endedBy: 'silent_after_greeting', noResponseEscalated: true });
   } finally { await ctx.session.finish('resident'); vi.useRealTimers(); }
 });
+
+describe('F03: the follow-up question handed to a call', () => {
+  const QUESTION = 'Did you sleep well last night?';
+  const approved = {
+    id: 'f1',
+    topics: ['sleep' as const],
+    question: QUESTION,
+    summary: 'Checks how they slept.',
+    status: 'approved' as const,
+    createdAt: '2026-10-01T00:00:00.000Z',
+    createdBy: { uid: 'staff-1', name: 'Tanaka' },
+    approvedAt: '2026-10-01T00:05:00.000Z',
+    approvedBy: { uid: 'staff-1', name: 'Tanaka' },
+    attempts: 0,
+  };
+  const putCase = (ctx: Awaited<ReturnType<typeof setup>>, rule: 'R2' | 'R1' = 'R2') =>
+    ctx.store.putCase({
+      id: 'case-1',
+      orgId: 'org-1',
+      residentId: IDS.residentId,
+      rule,
+      autoUrgency: 'watch',
+      status: 'open',
+      detections: [],
+      firstDetectedAt: '2026-10-01T00:00:00.000Z',
+      updatedAt: '2026-10-01T00:00:00.000Z',
+      notifications: [],
+      followUps: [approved],
+    });
+
+  it('puts the approved question into the prompt and marks it asked in this call', async () => {
+    const ctx = await setup();
+    await putCase(ctx);
+    await ctx.session.onMessage(startMessage());
+    expect(ctx.live.last.setup.systemInstruction).toContain(`"${QUESTION}"`);
+    const saved = (await ctx.store.getCase('case-1'))!.followUps![0]!;
+    expect(saved).toMatchObject({ status: 'asked', attempts: 1, askedCallId: IDS.callId });
+    await ctx.session.finish('resident');
+  });
+
+  it('does not ask on a call staff requested, which belongs to the moment and not to the schedule', async () => {
+    const ctx = await setup({ call: { trigger: 'staff', requestedBy: 'staff-1' } });
+    await putCase(ctx);
+    await ctx.session.onMessage(startMessage());
+    expect(ctx.live.last.setup.systemInstruction).not.toContain(QUESTION);
+    expect((await ctx.store.getCase('case-1'))!.followUps![0]!.status).toBe('approved');
+    await ctx.session.finish('resident');
+  });
+
+  it('does not ask for an emergency case, or one that is not approved yet', async () => {
+    const emergency = await setup();
+    await putCase(emergency, 'R1');
+    await emergency.session.onMessage(startMessage());
+    expect(emergency.live.last.setup.systemInstruction).not.toContain(QUESTION);
+    await emergency.session.finish('resident');
+
+    const waiting = await setup();
+    await putCase(waiting);
+    await waiting.store.mutateCase('case-1', (c) => ({ case: { ...c, followUps: [{ ...approved, status: 'proposed' }] }, events: [] }));
+    await waiting.session.onMessage(startMessage());
+    expect(waiting.live.last.setup.systemInstruction).not.toContain(QUESTION);
+    await waiting.session.finish('resident');
+  });
+
+  it('still makes the call, and says so in the log, when the question cannot be read', async () => {
+    const ctx = await setup();
+    ctx.store.listCasesByResident = async () => {
+      throw new Error('firestore unavailable');
+    };
+    await ctx.session.onMessage(startMessage());
+    expect(ctx.session.currentState).toBe('active');
+    expect(ctx.live.last.setup.systemInstruction).not.toContain(QUESTION);
+    expect(ctx.logged.some((l) => l.level === 'warn' && l.obj.err === 'firestore unavailable')).toBe(true);
+    await ctx.session.finish('resident');
+  });
+
+  it('hands the same question to a stream that reconnects, and counts it once', async () => {
+    const ctx = await setup();
+    await putCase(ctx);
+    await ctx.session.onMessage(startMessage());
+    await ctx.session.finish('resident');
+    const again = await setup();
+    // The same call, a second stream: the question already marked asked comes back instead of a new one.
+    await again.store.putCase((await ctx.store.getCase('case-1'))!);
+    await again.session.onMessage(startMessage());
+    expect(again.live.last.setup.systemInstruction).toContain(`"${QUESTION}"`);
+    expect((await again.store.getCase('case-1'))!.followUps![0]).toMatchObject({ attempts: 1, askedCallId: IDS.callId });
+    await again.session.finish('resident');
+  });
+});

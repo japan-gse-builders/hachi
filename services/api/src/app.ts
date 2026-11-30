@@ -47,6 +47,8 @@ import {
 } from '@hachi/store';
 import { buildHeldRequests } from './contactRequests.js';
 import { assertDemoNumbers, demoDestinationsView, resolveDestinations } from './demoDestinations.js';
+import { registerFollowUpRoutes } from './followUps.js';
+import type { QuestionWriter } from './questionWriter.js';
 import { HttpError } from './errors.js';
 import { readRecordingPart, type MediaReader } from './gcs.js';
 import {
@@ -115,6 +117,11 @@ export interface AppDeps {
    * route answers 503, which is what local development wants.
    */
   calls?: { queue: TaskQueue; cooldownMs: number };
+  /**
+   * F03: words the follow-up questions staff ask for. Without it the routes answer 503 and the case
+   * page does not offer the question, which is what local development wants.
+   */
+  followUps?: { writer: QuestionWriter };
 }
 
 export { HttpError, ORG_HEADER };
@@ -787,14 +794,31 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       store.listCaseEvents(c.id),
     ]);
     const evidenceCalls = new Map(calls.map((call) => [call.id, call]));
-    const linkedIds = [...new Set(c.detections.flatMap((d) => d.evidence.map((e) => e.callId)))];
+    // The calls behind the case's evidence, and behind the answers to its follow-up questions, even when they are older than the list above.
+    const linkedIds = [
+      ...new Set([
+        ...c.detections.flatMap((d) => d.evidence.map((e) => e.callId)),
+        ...(c.followUps ?? []).flatMap((f) => (f.result?.callId ? [f.result.callId] : [])),
+      ]),
+    ];
     const missing = linkedIds.filter((id) => !evidenceCalls.has(id) && ID.test(id));
     for (const call of await Promise.all(missing.map((id) => store.getCall(r.id, id)))) {
       if (call) evidenceCalls.set(call.id, call);
     }
     const org = await store.getOrganization(staff.orgId);
     if (!org || org.status !== 'active') throw new NotFoundError('Case');
-    return buildCaseDetail(c, r, residentCases, calls, events, now(), localeOf(req), org.callMediaRetention, evidenceCalls);
+    return buildCaseDetail(c, r, residentCases, calls, events, now(), localeOf(req), org.callMediaRetention, evidenceCalls, { followUps: Boolean(deps.followUps?.writer) });
+  });
+
+  registerFollowUpRoutes(app, {
+    store,
+    ...(deps.followUps ? { writer: deps.followUps.writer } : {}),
+    ...(deps.spend ? { spend: deps.spend } : {}),
+    now,
+    newId,
+    requireStaff,
+    audit: auditAs,
+    localeOf,
   });
 
   app.post<{ Params: { id: string } }>('/api/cases/:id/claim', async (req) => {

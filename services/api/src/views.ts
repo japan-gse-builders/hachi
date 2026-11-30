@@ -17,6 +17,7 @@ import {
   domainStatus,
   latestSpeechChange,
   effectiveUrgency,
+  FOLLOW_UP_TOPICS,
   hasCallConsent,
   KIHON_DOMAIN_LABELS,
   LIFE_DOMAINS,
@@ -56,6 +57,8 @@ import {
   type WellbeingTagId,
 } from '@hachi/core';
 import { callMediaState, lonelinessFor, type CallRecord, type CallWellbeing, type CaseEvent, type Resident, type ResidentPortrait, type StoredCase } from '@hachi/store';
+
+import { followUpAvailability, followUpView } from './followUps.js';
 
 function prioritizeStored(c: StoredCase, residentCases: StoredCase[], r: Resident, now: Date, locale: Locale): PrioritizedCase {
   const p = prioritize(c, residentCases, r.vulnerability, now, locale);
@@ -395,6 +398,7 @@ export function buildCaseDetail(
   locale: Locale,
   retention: CallMediaRetention | undefined,
   evidenceCalls: Map<string, CallRecord>,
+  features: { followUps?: boolean } = {},
 ) {
   const open = residentCases.filter((x) => x.status !== 'closed');
   const p = prioritizeStored(c, open.some((x) => x.id === c.id) ? open : [...open, c], r, now, locale);
@@ -492,6 +496,10 @@ export function buildCaseDetail(
     speechBaseline: speechBaselineView(calls, r.serviceStartedAt),
     speechComparison: speechComparisonView(c, r, calls, retention, now, locale),
     screening: screeningView(r, calls, now),
+    // F03, staff only: the questions asked for on this case, newest first, and whether another can be.
+    followUps: [...(c.followUps ?? [])].reverse().map((f) => followUpView(f, evidenceCalls, locale, now, retention)),
+    followUpOptions: FOLLOW_UP_TOPICS.map((t) => ({ id: t.id, label: t.label[locale] })),
+    followUpState: followUpAvailability(c, features.followUps === true),
     events,
     // The update form offers every state and level, so their names come from here too rather than
     // being written a second time in the app, where they would drift and stay English.

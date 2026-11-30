@@ -1,6 +1,6 @@
 import { ANALYZE_CALL_PATH, SEND_NOTIFICATION_PATH } from '@hachi/cloud';
-import type { Turn } from '@hachi/core';
-import { NotFoundError } from '@hachi/store';
+import type { FollowUp, Turn } from '@hachi/core';
+import { NotFoundError, type StoredCase } from '@hachi/store';
 import { describe, expect, it, vi } from 'vitest';
 import { ReviewError } from '../src/model.js';
 import { analyzeCall, parseAnalyzeInput, sweep } from '../src/worker.js';
@@ -470,6 +470,188 @@ describe('sweep', () => {
     expect(r.queued).toBe(0);
     expect(r.errors).toHaveLength(3);
     expect(r.errors[0]).toContain('tasks unavailable');
+  });
+});
+
+describe('F03: the follow-up question put to the resident', () => {
+  const QUESTION = 'Did you sleep well last night?';
+  const ASKED_IN_CALL: Turn[] = [
+    ...TRANSCRIPT,
+    { speaker: 'agent', text: 'Did you sleep well last night?', startMs: 18000, endMs: 20000 },
+    { speaker: 'resident', text: 'Not really, I kept waking up.', startMs: 20500, endMs: 23000 },
+  ];
+  const answered = review({ followUp: { asked: true, askedTurn: 4, answerTurn: 5, summary: 'Slept badly; kept waking up.' } });
+  const notAsked = review({ followUp: { asked: false, askedTurn: 0, answerTurn: null, summary: '' } });
+
+  const asked = (overrides: Partial<FollowUp> = {}): FollowUp => ({
+    id: 'f1',
+    topics: ['sleep'],
+    question: QUESTION,
+    summary: 'Checks how they slept.',
+    status: 'asked',
+    createdAt: '2026-10-01T00:00:00.000Z',
+    createdBy: { uid: 'staff-1', name: 'Tanaka' },
+    approvedAt: '2026-10-01T00:05:00.000Z',
+    approvedBy: { uid: 'staff-1', name: 'Tanaka' },
+    attempts: 1,
+    askedCallId: ref.callId,
+    askedAt: '2026-10-02T02:00:00.000Z',
+    ...overrides,
+  });
+
+  const theCase = (followUp: FollowUp): StoredCase => ({
+    id: 'case-f',
+    orgId: 'org-1',
+    residentId: 'res-1',
+    rule: 'R2',
+    autoUrgency: 'watch',
+    status: 'open',
+    detections: [],
+    firstDetectedAt: '2026-10-01T00:00:00.000Z',
+    updatedAt: '2026-10-01T00:00:00.000Z',
+    notifications: [],
+    followUps: [followUp],
+  });
+
+  async function withFollowUp(follow = asked(), calls = [call({ transcript: ASKED_IN_CALL })]) {
+    const ctx = await setup({ calls });
+    await ctx.store.putCase(theCase(follow));
+    return ctx;
+  }
+  const saved = async (store: Awaited<ReturnType<typeof setup>>['store']) => (await store.getCase('case-f'))!.followUps![0]!;
+
+  it('gives the model the question, and puts the answer on the case with the resident’s own words', async () => {
+    const { deps, store, reviewer } = await withFollowUp();
+    reviewer.next(answered);
+    await analyzeCall(deps, ref);
+    expect(reviewer.inputs[0]!.followUp).toEqual({ question: QUESTION });
+    expect(await saved(store)).toMatchObject({
+      status: 'answered',
+      result: { outcome: 'answered', callId: ref.callId, answer: 'Slept badly; kept waking up.', quote: 'Not really, I kept waking up.', startMs: 20500, endMs: 23000 },
+    });
+    expect(await store.listCaseEvents('case-f')).toEqual([expect.objectContaining({ type: 'follow_up_answered', actorUid: 'system' })]);
+    expect((await store.getCase('case-f'))!.autoUrgency).toBe('watch');
+  });
+
+  it('marks it unconfirmed when Hachi asked and the resident did not answer', async () => {
+    const { deps, store, reviewer } = await withFollowUp();
+    reviewer.next(review({ followUp: { asked: true, askedTurn: 4, answerTurn: null, summary: '' } }));
+    await analyzeCall(deps, ref);
+    expect(await saved(store)).toMatchObject({ status: 'unconfirmed', result: { outcome: 'no_answer' } });
+  });
+
+  it('leaves it for the next call when this one never reached it, and stops after the last try', async () => {
+    const first = await withFollowUp();
+    first.reviewer.next(notAsked);
+    await analyzeCall(first.deps, ref);
+    expect(await saved(first.store)).toMatchObject({ status: 'approved', attempts: 1 });
+
+    const last = await withFollowUp(asked({ attempts: 2 }));
+    last.reviewer.next(notAsked);
+    await analyzeCall(last.deps, ref);
+    expect(await saved(last.store)).toMatchObject({ status: 'unconfirmed', result: { outcome: 'not_reached' } });
+  });
+
+  it('says it could not be reviewed, rather than guess, when the model could not read a call that is over', async () => {
+    const { deps, store, reviewer } = await withFollowUp();
+    reviewer.next(rejected());
+    await analyzeCall(deps, ref, 2);
+    expect(await saved(store)).toMatchObject({ status: 'unconfirmed', result: { outcome: 'not_reviewed', callId: ref.callId } });
+    expect((await store.getCall('res-1', ref.callId))!.analysis!.incomplete).toEqual([{ part: 'review', failure: 'model_rejected' }]);
+    expect(await store.listCaseEvents('case-f')).toEqual([expect.objectContaining({ type: 'follow_up_unconfirmed' })]);
+  });
+
+  describe('while the call may still be going (a stream reconnect)', () => {
+    const live = () => [call({ transcript: ASKED_IN_CALL, endedAt: undefined as never, conversation: { endedBy: 'agent', at: '2026-10-02T02:59:30.000Z' } })];
+    const wait = async (ctx: Awaited<ReturnType<typeof withFollowUp>>) => {
+      ctx.advance(31);
+      return ctx;
+    };
+
+    it('does not judge a missing answer from the first half of the call', async () => {
+      const ctx = await wait(await withFollowUp(asked(), live()));
+      ctx.reviewer.next(review({ followUp: { asked: true, askedTurn: 4, answerTurn: null, summary: '' } }));
+      await analyzeCall(ctx.deps, ref);
+      expect(await saved(ctx.store)).toMatchObject({ status: 'asked', askedCallId: ref.callId });
+      // The call stays pending, or nothing would ever come back to settle the question.
+      expect((await ctx.store.getCall('res-1', ref.callId))!.analysisPending).toBe(true);
+
+      const ctx2 = await wait(await withFollowUp(asked(), live()));
+      ctx2.reviewer.next(notAsked);
+      await analyzeCall(ctx2.deps, ref);
+      expect(await saved(ctx2.store)).toMatchObject({ status: 'asked', attempts: 1 });
+    });
+
+    it('still records an answer that is already there, and settles the rest once telephony says the call ended', async () => {
+      const ctx = await wait(await withFollowUp(asked(), live()));
+      ctx.reviewer.next(answered);
+      await analyzeCall(ctx.deps, ref);
+      expect(await saved(ctx.store)).toMatchObject({ status: 'answered' });
+
+      const ended = await wait(await withFollowUp(asked(), live()));
+      await ended.store.updateCall('res-1', ref.callId, (c) => ({ ...c, endedAt: '2026-10-02T03:00:10.000Z' }));
+      ended.reviewer.next(review({ followUp: { asked: true, askedTurn: 4, answerTurn: null, summary: '' } }));
+      await analyzeCall(ended.deps, ref);
+      expect(await saved(ended.store)).toMatchObject({ status: 'unconfirmed', result: { outcome: 'no_answer' } });
+    });
+
+    it('is picked up again by the sweep, and settled then that the call is over', async () => {
+      const ctx = await wait(await withFollowUp(asked(), live()));
+      ctx.reviewer.next(review({ followUp: { asked: true, askedTurn: 4, answerTurn: null, summary: '' } }));
+      await analyzeCall(ctx.deps, ref);
+      expect(await saved(ctx.store)).toMatchObject({ status: 'asked' });
+
+      ctx.advance(6 * 60);
+      expect((await sweep(ctx.deps)).queued).toBe(1);
+      ctx.reviewer.next(review({ followUp: { asked: true, askedTurn: 4, answerTurn: null, summary: '' } }));
+      await analyzeCall(ctx.deps, ref);
+      expect(await saved(ctx.store)).toMatchObject({ status: 'unconfirmed', result: { outcome: 'no_answer' } });
+      expect((await ctx.store.getCall('res-1', ref.callId))!.analysisPending).toBe(false);
+    });
+
+    it('settles it anyway once the last stream ended long ago', async () => {
+      const ctx = await withFollowUp(asked(), [call({ transcript: ASKED_IN_CALL, endedAt: undefined as never, conversation: { endedBy: 'agent', at: '2026-10-02T02:50:00.000Z' } })]);
+      ctx.reviewer.next(review({ followUp: { asked: true, askedTurn: 4, answerTurn: null, summary: '' } }));
+      await analyzeCall(ctx.deps, ref);
+      expect(await saved(ctx.store)).toMatchObject({ status: 'unconfirmed', result: { outcome: 'no_answer' } });
+    });
+  });
+
+  it('settles a call where the resident never spoke as not reached, without the model', async () => {
+    const silent: Turn[] = [{ speaker: 'agent', text: 'Hello Maggie, this is Hachi.', startMs: 0, endMs: 2000 }];
+    const { deps, store, reviewer } = await withFollowUp(asked(), [call({ transcript: silent })]);
+    await analyzeCall(deps, ref);
+    expect(reviewer.inputs).toEqual([]);
+    expect(await saved(store)).toMatchObject({ status: 'approved', attempts: 1 });
+  });
+
+  it('changes nothing when the call is analysed a second time', async () => {
+    const { deps, store, reviewer } = await withFollowUp();
+    reviewer.next(answered, review({ followUp: { asked: true, askedTurn: 4, answerTurn: null, summary: '' } }));
+    await analyzeCall(deps, ref);
+    const before = await saved(store);
+    await store.updateCall('res-1', ref.callId, (c) => ({ ...c, analysisPending: true }));
+    await analyzeCall(deps, ref);
+    expect(await saved(store)).toEqual(before);
+    expect(reviewer.inputs[1]!.followUp).toBeUndefined();
+    expect(await store.listCaseEvents('case-f')).toHaveLength(1);
+  });
+
+  it('is not asked about on a call staff requested, or on one imported from the past', async () => {
+    for (const patch of [{ trigger: 'staff' as const, requestedBy: 'staff-1' }, { source: 'imported' as const }]) {
+      const { deps, store, reviewer } = await withFollowUp(asked(), [call({ transcript: ASKED_IN_CALL, ...patch })]);
+      await analyzeCall(deps, ref);
+      expect(reviewer.inputs[0]!.followUp).toBeUndefined();
+      expect(await saved(store)).toMatchObject({ status: 'asked' });
+    }
+  });
+
+  it('ignores a question that was put through some other call', async () => {
+    const { deps, store, reviewer } = await withFollowUp(asked({ askedCallId: 'another-call' }));
+    reviewer.next(answered);
+    await analyzeCall(deps, ref);
+    expect(reviewer.inputs[0]!.followUp).toBeUndefined();
+    expect(await saved(store)).toMatchObject({ status: 'asked', askedCallId: 'another-call' });
   });
 });
 

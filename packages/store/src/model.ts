@@ -11,6 +11,7 @@ import type {
   ContactRequest,
   DeliveryReport,
   DomainState,
+  FollowUp,
   IntakeObservation,
   ItemAnswer,
   OutboxMessage,
@@ -359,9 +360,23 @@ export interface StoredCase extends Case {
   assignment?: CaseAssignment;
   outcome?: CaseOutcome;
   closedAt?: string;
+  /** F03: questions staff asked Hachi to put to the resident on a later call, newest last. */
+  followUps?: FollowUp[];
 }
 
-export type CaseEventType = 'status_changed' | 'urgency_changed' | 'rank_changed' | 'closed' | 'claimed';
+export type CaseEventType =
+  | 'status_changed'
+  | 'urgency_changed'
+  | 'rank_changed'
+  | 'closed'
+  | 'claimed'
+  | 'follow_up_approved'
+  | 'follow_up_discarded'
+  | 'follow_up_answered'
+  | 'follow_up_unconfirmed';
+
+/** Recorded against cases for what the system itself did, such as settling a follow-up after a call. */
+export const SYSTEM_ACTOR = 'system';
 
 /** PRI-06: every staff correction is kept with the automatic value at that time. */
 export interface CaseEvent {

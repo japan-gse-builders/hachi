@@ -28,10 +28,23 @@ describe('prompt', () => {
 
   it('requires every field of the review in the JSON schema', () => {
     const schema = responseJsonSchema();
-    expect(Object.keys(schema.properties).sort()).toEqual(Object.keys(reviewSchema.shape).sort());
+    // The follow-up question is only asked about on a call that was told to put one (F03).
+    expect(Object.keys(schema.properties).sort()).toEqual(Object.keys(reviewSchema.shape).filter((k) => k !== 'followUp').sort());
+    expect(Object.keys(responseJsonSchema([], true).properties).sort()).toEqual(Object.keys(reviewSchema.shape).sort());
     // Only the contact request is optional: most calls do not contain one, and an empty object
     // the model filled in to satisfy the schema would be a request nobody made.
     expect(Object.keys(schema.properties).filter((k) => !schema.required.includes(k))).toEqual(['contactRequest']);
+  });
+
+  it('asks about the follow-up question only on a call that was told to put one (F03)', () => {
+    const question = 'Did you sleep well last night?';
+    expect(reviewInstruction('en')).not.toContain('followUp:');
+    const prompt = reviewInstruction('en', [], { question });
+    expect(prompt).toContain(`followUp: Hachi was asked to put this one question to the resident, word for word: "${question}"`);
+    expect(prompt).toMatch(/Do not infer an answer from anything said before the question/);
+    const schema = responseJsonSchema([], true);
+    expect(schema.required).toContain('followUp');
+    expect(schema.properties.followUp!.required).toEqual(['asked', 'askedTurn', 'answerTurn', 'summary']);
   });
 
   it('lets the model answer only the questions this call asked, with that question\u2019s own options', () => {
@@ -78,6 +91,21 @@ describe('review schema', () => {
     expect(r.headline).toBe('Maggie sounded well.');
   });
 
+  it('keeps a well-formed follow-up and drops a malformed one without failing the review', () => {
+    const good = { asked: true, askedTurn: 2, answerTurn: 3, summary: '  Slept badly.  ' };
+    expect(reviewSchema.parse({ ...review(), followUp: good }).followUp).toEqual({ ...good, summary: 'Slept badly.' });
+    expect(reviewSchema.parse({ ...review(), followUp: { ...good, answerTurn: null, summary: '' } }).followUp).toEqual({ ...good, answerTurn: null, summary: '' });
+    for (const bad of [null, 'yes', { asked: 'yes' }, { asked: true, askedTurn: -1, answerTurn: 3, summary: 'x' }, { asked: true }]) {
+      expect(reviewSchema.parse({ ...review(), followUp: bad }).followUp).toBeUndefined();
+    }
+    expect(reviewSchema.parse(review()).followUp).toBeUndefined();
+  });
+
+  it('reads an unusable answer turn as no answer rather than rejecting the follow-up', () => {
+    const r = reviewSchema.parse({ ...review(), followUp: { asked: true, askedTurn: 2, answerTurn: 'later', summary: 'x' } });
+    expect(r.followUp).toMatchObject({ asked: true, answerTurn: null });
+  });
+
   it('reads a review without tags or headline as having none, and caps the number of tags', () => {
     const { tags: _t, headline: _h, ...old } = review();
     expect(reviewSchema.parse(old)).toMatchObject({ tags: [], headline: '' });
@@ -95,6 +123,16 @@ describe('GeminiReviewer', () => {
     expect(req.model).toBe('gemini-3.8-flash');
     expect(req.config).toMatchObject({ responseMimeType: 'application/json', responseJsonSchema: responseJsonSchema() });
     expect(r.model).toBe('gemini-3.8-flash');
+  });
+
+  it('sends the follow-up question and its schema only when the call was told to put one (F03)', async () => {
+    const question = 'Did you sleep well last night?';
+    const { r, generateContent } = reviewer(async () => ({ text: JSON.stringify({ ...review(), followUp: { asked: true, askedTurn: 2, answerTurn: 3, summary: 'Slept badly.' } }) }));
+    const out = await r.review({ ...input, followUp: { question } });
+    expect(out.followUp).toEqual({ asked: true, askedTurn: 2, answerTurn: 3, summary: 'Slept badly.' });
+    const req = generateContent.mock.calls[0]![0] as { config: { systemInstruction: string; responseJsonSchema: { required: string[] } } };
+    expect(req.config.systemInstruction).toContain(question);
+    expect(req.config.responseJsonSchema.required).toContain('followUp');
   });
 
   it('treats rate limits, server errors and network errors as retryable', async () => {

@@ -169,3 +169,26 @@ describe('cues', () => {
     expect(EMERGENCY_TOOL_GUIDANCE).toMatch(/family and care staff/);
   });
 });
+
+describe('F03: the follow-up question the care team approved', () => {
+  const QUESTION = 'Did you sleep well last night?';
+
+  it('is put once, word for word, without saying who asked or why', () => {
+    const prompt = buildSystemInstruction('Maggie', [], undefined, [], { followUp: QUESTION });
+    expect(prompt).toContain(`in exactly these words, and then listen: "${QUESTION}"`);
+    expect(prompt).toMatch(/Do not reword it, do not say who asked it or why/);
+    expect(prompt).toMatch(/do not ask it again/);
+    expect(prompt).toMatch(/already asked it/);
+  });
+
+  it('is not in the prompt of a call that was not handed one', () => {
+    expect(buildSystemInstruction('Maggie')).not.toContain('care team asked you to put today');
+    expect(buildSystemInstruction('Maggie', [], undefined, [], { unscheduled: true })).not.toContain('care team asked you to put today');
+  });
+
+  it('comes with the set questions rather than instead of them', () => {
+    const prompt = buildSystemInstruction('Maggie', [], undefined, [screenItem('uls3.left_out')], { followUp: QUESTION });
+    expect(prompt).toContain("Today's set questions.");
+    expect(prompt).toContain(QUESTION);
+  });
+});
