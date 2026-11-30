@@ -8,6 +8,24 @@ import { GoogleAuth } from 'google-auth-library';
 export const TTS_SAMPLE_RATE = 8000;
 const ENDPOINT = 'https://texttospeech.googleapis.com/v1/text:synthesize';
 
+/**
+ * A silence inside a turn, written into the text to synthesise. Chirp 3 HD keeps the voice's
+ * intonation across an SSML `<break>`, where separate clips would each end like a sentence; its
+ * `[pause]` markup has no set length. A break adds to the voice's own pause at the punctuation
+ * before it; one between words without punctuation comes out as a cough, a mumble or lost words.
+ */
+export const pauseMark = (ms: number) => `[pause:${Math.round(ms)}ms]`;
+const PAUSE_MARK = /\s*\[pause:(\d+)ms\]\s*/g;
+
+export const withoutPauses = (text: string) => text.replace(PAUSE_MARK, ' ').trim();
+
+/** Plain text unless it has pauses, so turns without any still hit the cache as before. */
+export function synthesisInput(text: string): { text: string } | { ssml: string } {
+  if (!text.match(PAUSE_MARK)) return { text };
+  const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return { ssml: `<speak>${escaped.replace(PAUSE_MARK, (_, ms: string) => ` <break time="${ms}ms"/> `).trim()}</speak>` };
+}
+
 export interface Synthesizer {
   synth(voice: string, text: string, speakingRate: number): Promise<Int16Array>;
 }
@@ -46,7 +64,7 @@ export class CloudTts implements Synthesizer {
 
   private async request(voice: string, text: string, speakingRate: number): Promise<Buffer> {
     const body = JSON.stringify({
-      input: { text },
+      input: synthesisInput(text),
       voice: { languageCode: voice.slice(0, 5), name: voice },
       audioConfig: { audioEncoding: 'LINEAR16', sampleRateHertz: TTS_SAMPLE_RATE, speakingRate },
     });
