@@ -183,9 +183,9 @@ export function mergeSegments(segments: Segment[], gapMs: number): Segment[] {
 }
 
 /** Hachi's speech is treated as one turn unless it pauses this long. */
-const AGENT_TURN_GAP_MS = 800;
+export const AGENT_TURN_GAP_MS = 800;
 /** Room echo of Hachi's own voice can reach the resident's line just after Hachi stops. */
-const ECHO_GUARD_MS = 150;
+export const ECHO_GUARD_MS = 150;
 const MAX_RESPONSE_MS = 20_000;
 
 export interface ResponseGap {

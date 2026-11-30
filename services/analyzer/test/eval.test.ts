@@ -14,7 +14,7 @@ import {
   rng,
   SERVICE_STARTED_AT,
 } from '../eval/scenario.js';
-import { asLiveTranscript, RESIDENT_LAG_MS } from '../eval/live-transcript.js';
+import { asLiveTranscript } from '../eval/live-transcript.js';
 import { askItem, checkAnswers, describeCheck, REPLIES, withSetQuestions, type AskedItem } from '../eval/set-questions.js';
 
 const RATE = 8000;
@@ -234,19 +234,25 @@ describe('live transcript timing', () => {
     { speaker: 'resident', text: 'd', startMs: 13_000, endMs: 13_600 },
   ];
 
-  it('stamps the resident’s turns late, keeps order, and is deterministic per call', () => {
+  it('stamps the resident’s turns as Hachi replies, keeps order, and is deterministic per call', () => {
     const live = asLiveTranscript(mixedTurns, 2026, 'x-d01');
     expect(asLiveTranscript(mixedTurns, 2026, 'x-d01')).toEqual(live);
     expect(asLiveTranscript(mixedTurns, 2026, 'x-d02')).not.toEqual(live);
+    expect(asLiveTranscript(mixedTurns, 2026, 'x-d01', 'exact')).toEqual(mixedTurns);
     live.forEach((t, i) => {
       expect(t.text).toBe(mixedTurns[i]!.text);
       expect(t.endMs).toBeGreaterThanOrEqual(t.startMs);
       if (i) expect(t.startMs).toBeGreaterThanOrEqual(live[i - 1]!.startMs);
-      if (t.speaker === 'resident') {
-        expect(t.startMs - mixedTurns[i]!.startMs).toBeGreaterThanOrEqual(RESIDENT_LAG_MS.min);
-        expect(t.startMs - mixedTurns[i]!.startMs).toBeLessThanOrEqual(RESIDENT_LAG_MS.max);
-      }
+      if (t.speaker === 'agent') expect(t.startMs - mixedTurns[i]!.startMs).toBeLessThanOrEqual(100);
     });
+    expect(live[1]!.startMs).toBeGreaterThan(9_600);
+    expect(live[1]!.startMs).toBeLessThanOrEqual(9_800);
+    expect(live[3]!.startMs).toBeGreaterThanOrEqual(13_600 + 800);
+  });
+
+  it('keeps a stressed transcript in order', () => {
+    const stressed = asLiveTranscript(mixedTurns, 2026, 'x-d01', 'stressed');
+    stressed.forEach((t, i) => i && expect(t.startMs).toBeGreaterThanOrEqual(stressed[i - 1]!.startMs));
   });
 });
 

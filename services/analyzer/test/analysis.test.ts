@@ -482,7 +482,7 @@ describe('F02: answer clips', () => {
   it('locates a set-question answer in the recording and stores it on the call', () => {
     const r = analyse(input({ audio: parseWav(recording()), review: answered(3) }));
     expect(r.update.analysis.clips).toEqual([
-      { itemId: 'uls3.left_out', answer: 'Often', startMs: 12000, endMs: 17000, quote: TRANSCRIPT[3]!.text },
+      { itemId: 'uls3.left_out', answer: 'Often', startMs: 11000, endMs: 17000, quote: TRANSCRIPT[3]!.text, responseMs: 1000 },
     ]);
     expect(r.update.analysis.answers).toEqual([{ date: '2026-10-02', itemId: 'uls3.left_out', option: 2 }]);
   });

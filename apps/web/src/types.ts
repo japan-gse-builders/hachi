@@ -349,6 +349,8 @@ export interface ComparedAnswer {
   quote: string;
   startMs: number;
   endMs: number;
+  /** How long they took to start answering once Hachi stopped; null when they started before it had. */
+  responseMs?: number | null;
 }
 
 export interface SpeechComparison {

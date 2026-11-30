@@ -212,9 +212,6 @@ export function withSetQuestions(seed: number, call: ScriptedCall, p: PersonProf
   return { call: { ...call, turns: [...turns, call.turns[closing]!] }, asked };
 }
 
-/** A clip found this close before the real answer starts is on it: `answerClips` leads in by a second. */
-const CLIP_ON_ANSWER_MS = 2_000;
-
 export type AnswerOutcome = 'clip on the answer' | 'clip elsewhere' | 'no clip' | 'not picked up' | 'wrong answer' | 'rightly left out' | 'recorded though unsettled';
 
 export interface AnswerCheck {
@@ -237,10 +234,15 @@ export function checkAnswers(asked: readonly AskedItem[], truth: Turn[], answers
     if (got.option !== a.option) return { asked: a, outcome: 'wrong answer' };
     const clip = clips.find((c) => c.itemId === a.itemId);
     if (!clip) return { asked: a, outcome: 'no clip' };
-    const start = truth[a.turn]!.startMs;
-    if (clip.startMs <= start && start - clip.startMs <= CLIP_ON_ANSWER_MS) return { asked: a, outcome: 'clip on the answer' };
-    return { asked: a, outcome: 'clip elsewhere', offByMs: clip.startMs - start };
+    return onTheAnswer(clip, truth, a.turn) ? { asked: a, outcome: 'clip on the answer' } : { asked: a, outcome: 'clip elsewhere', offByMs: clip.startMs - truth[a.turn]!.startMs };
   });
+}
+
+/** The clip plays the reply from its start, with nobody else's reply before it. */
+function onTheAnswer(clip: AnswerClip, truth: Turn[], turn: number): boolean {
+  const start = truth[turn]!.startMs;
+  if (start < clip.startMs || start >= clip.endMs) return false;
+  return !truth.some((t, i) => i !== turn && t.speaker === 'resident' && t.startMs >= clip.startMs && t.startMs < start);
 }
 
 export function describeCheck({ asked: a, outcome, offByMs }: AnswerCheck): string {

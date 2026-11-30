@@ -662,7 +662,7 @@ describe('F02: answer clips from the recording', () => {
     await expect(analyzeCall(deps, ref)).resolves.toMatchObject({ outcome: 'analyzed' });
     expect(recordings.reads).toHaveLength(1);
     const c = (await store.getCall('res-1', ref.callId))!;
-    expect(c.analysis!.clips).toEqual([{ itemId: 'uls3.left_out', answer: 'Often', startMs: 12000, endMs: 17000, quote: TRANSCRIPT[3]!.text }]);
+    expect(c.analysis!.clips).toEqual([{ itemId: 'uls3.left_out', answer: 'Often', startMs: 11000, endMs: 17000, quote: TRANSCRIPT[3]!.text, responseMs: 1000 }]);
   });
 
   it('still analyses the call when the recording is unreadable, with no clips', async () => {
