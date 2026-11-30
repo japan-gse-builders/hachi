@@ -60,6 +60,19 @@ const SEVERITY_ICONS: Record<Severity, ReactNode> = {
   none: <><circle cx="12" cy="12" r="9" /><path d="M8 12h8" /></>,
 };
 
+/**
+ * One indicator as the bar draws it, for places that cannot hold the bar's buttons, such as a
+ * `<summary>`. Hidden from screen readers: the surrounding element names every mark.
+ */
+export function IndicatorMark({ name, severity, title }: { name: IndicatorKey; severity: Severity; title: string }) {
+  return (
+    <span className={`sev-ind sev-${severity}`} title={title} aria-hidden="true">
+      <Icon name={name} />
+      <span>{SEVERITY[severity].symbol}</span>
+    </span>
+  );
+}
+
 /** A simple line icon. The neighboring label supplies its accessible name. */
 export function SeverityMark({ severity }: { severity: Severity }) {
   return (
@@ -223,7 +236,7 @@ const INDICATOR_STATES: readonly { severity: Severity; label: string; detail: st
   { severity: 'good', label: 'Good', detail: 'A positive sign, usual speech, or a completed check.' },
   { severity: 'system', label: 'Not checked', detail: 'A call failed on our side or its analysis is incomplete.' },
   { severity: 'none', label: 'No data', detail: 'Not discussed, not shared, or not enough data yet.' },
-  { severity: 'today', label: 'Concern', detail: 'A concern was reported, or two daily calls were missed.' },
+  { severity: 'today', label: 'Worth a call', detail: 'A concern was reported, or two daily calls were missed.' },
   { severity: 'soon', label: 'Some concern', detail: 'Mixed signs, a speech change, or one missed daily call.' },
   { severity: 'monitor', label: 'Slight change', detail: 'Speech differs slightly from their usual pattern.' },
   { severity: 'emergency', label: 'Not reached', detail: 'Three or more daily calls were missed.' },
