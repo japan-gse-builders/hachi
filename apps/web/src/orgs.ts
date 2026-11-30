@@ -9,6 +9,8 @@ export interface MembershipSummary {
   orgStatus: 'active' | 'suspended';
   /** Until Hachi verifies the organization, it rings, alerts and shows nobody (see `UnverifiedNotice`). */
   verified: boolean;
+  /** Reaches only its registered test phones, and the API masks every number. */
+  demo: boolean;
 }
 
 export interface PendingInvitation {
@@ -29,6 +31,8 @@ export interface Me {
   /** Where alerts reach them when they are in charge of a patient; null until they add it. */
   phone: string | null;
   sms: string | null;
+  /** The account belongs to a demo organization, so `phone` and `sms` arrive masked and cannot be edited in place. */
+  phonesMasked: boolean;
   memberships: MembershipSummary[];
   invitations: PendingInvitation[];
 }
@@ -65,6 +69,8 @@ export interface OrganizationView {
   timeZone: string;
   role: OrgRole;
   verified: boolean;
+  demo: boolean;
+  callMediaRetentionDays?: number | null;
   createdAt?: string;
   billing?: { plan: 'trial' | 'internal'; email: string; limits: { residents: number; members: number } };
   usage?: { residents: number; members: number };
@@ -136,6 +142,10 @@ export function describeAudit(e: AuditEntry): string {
       return 'Verified the organization: calls, alerts and family dashboards are on';
     case 'organization.unverified':
       return 'Withdrew the verification: calls, alerts and family dashboards are off';
+    case 'organization.demo_updated':
+      return d.demo
+        ? `Made this a demo organization: Hachi reaches only its test phones (${d.labels ?? `${d.destinations} registered`})`
+        : 'Ended demo mode: Hachi reaches the numbers on patients’ records again';
     case 'member.joined':
       return `Joined as ${ROLE_LABEL[d.role as OrgRole]?.toLowerCase() ?? 'member'}`;
     case 'member.role_changed':
@@ -159,6 +169,9 @@ export function describeAudit(e: AuditEntry): string {
     case 'resident.created':
       return `Registered ${who}`;
     case 'resident.updated':
+      if (d.withdrawal === 'both') return `Withdrew call consent and family sharing for ${who}`;
+      if (d.withdrawal === 'calls') return `Withdrew call consent for ${who}`;
+      if (d.withdrawal === 'family') return `Withdrew family sharing for ${who}`;
       return `Changed details of ${who}`;
     case 'resident.owner_changed':
       if (!d.to) return `Handed ${who} over${d.fromName ? ` from ${d.fromName}` : ''}`;

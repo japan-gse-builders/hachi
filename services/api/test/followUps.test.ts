@@ -299,7 +299,7 @@ describe('F03: what staff read on the case', () => {
     ...over,
   });
 
-  it('shows the answer with the resident’s own words and a signed link to that part of the recording', async () => {
+  it('shows the answer with the resident’s own words and where it is in the recording, which is played through the recording endpoint', async () => {
     const ctx = await seeded();
     await ctx.store.addCalls([call()]);
     await ctx.store.mutateCase('case-1', (c) => ({
@@ -321,11 +321,42 @@ describe('F03: what staff read on the case', () => {
         outcome: 'answered',
         text: 'Slept badly.',
         quote: 'Not really, I kept waking up.',
+        callId: 'call-1',
         startMs: 6500,
+        endMs: 9000,
         callAt: '2026-10-01T01:00:00.000Z',
-        audioUrl: `https://signed.example/${encodeURIComponent('gs://hachi-audio/res-1/call-1.wav')}`,
+        recordingAvailable: true,
+        media: { expired: false },
       },
     });
+    // No link to the storage object: the page asks the recording endpoint, which checks retention each time.
+    expect(JSON.stringify(f)).not.toContain('gs://');
+  });
+
+  it('withholds the resident’s words and the recording once the call has passed its retention period', async () => {
+    const ctx = await seeded();
+    await ctx.store.addCalls([call({ startedAt: '2026-08-01T01:00:00.000Z' })]);
+    await ctx.store.mutateCase('case-1', (c) => ({
+      case: {
+        ...c,
+        followUps: [followUp({ result: { at: NOW.toISOString(), outcome: 'answered', callId: 'call-1', answer: 'Slept badly.', quote: 'Not really, I kept waking up.', startMs: 6500, endMs: 9000 } })],
+      },
+      events: [],
+    }));
+    expect((await ctx.app.inject({ method: 'PATCH', url: '/api/organization', ...ctx.as('admin'), payload: { callMediaRetentionDays: 30 } })).statusCode).toBe(200);
+    const d = await detail(ctx);
+    expect(d.followUps[0].result).toMatchObject({ outcome: 'answered', text: 'Slept badly.', quote: '', startMs: null, endMs: null, recordingAvailable: false, media: { expired: true } });
+    expect(JSON.stringify(d.followUps)).not.toContain('kept waking up');
+  });
+
+  it('shows the answer of a call that is older than the calls listed on the case', async () => {
+    const ctx = await seeded();
+    await ctx.store.addCalls([call({ id: 'old-call', startedAt: '2026-09-01T01:00:00.000Z', audioUri: 'gs://hachi-audio/res-1/old-call.wav' }), ...Array.from({ length: 3 }, (_, i) => call({ id: `new-${i}`, startedAt: `2026-09-2${i}T01:00:00.000Z` }))]);
+    await ctx.store.mutateCase('case-1', (c) => ({
+      case: { ...c, followUps: [followUp({ result: { at: NOW.toISOString(), outcome: 'answered', callId: 'old-call', answer: 'Fine.', quote: 'Fine, thanks.', startMs: 1000, endMs: 2000 } })] },
+      events: [],
+    }));
+    expect((await detail(ctx)).followUps[0].result).toMatchObject({ callId: 'old-call', callAt: '2026-09-01T01:00:00.000Z', recordingAvailable: true });
   });
 
   it('says 未確認 and why when nothing was answered, with no recording to play', async () => {
@@ -336,7 +367,7 @@ describe('F03: what staff read on the case', () => {
       events: [],
     }));
     const [f] = (await detail(ctx)).followUps;
-    expect(f).toMatchObject({ statusLabel: 'Not confirmed (未確認)', result: { outcome: 'no_answer', text: 'Hachi asked, but the resident did not answer it.', audioUrl: null, quote: null } });
+    expect(f).toMatchObject({ statusLabel: 'Not confirmed (未確認)', result: { outcome: 'no_answer', text: 'Hachi asked, but the resident did not answer it.', recordingAvailable: false, quote: null } });
     const ja = (await ctx.app.inject({ method: 'GET', url: '/api/cases/case-1?locale=ja', ...ctx.as('staff') })).json().followUps[0];
     expect(ja).toMatchObject({ statusLabel: '未確認', result: { text: 'Hachi は質問しましたが、利用者からの回答はありませんでした。' } });
   });

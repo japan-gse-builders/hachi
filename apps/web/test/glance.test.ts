@@ -25,6 +25,7 @@ import {
   type FamilyDay,
   type FamilyStatusInput,
 } from '../src/glance';
+import { SEVERITY } from '../src/signals';
 import type { DomainStates, FamilyDashboard, FamilyGlance, TagTrend } from '../src/types';
 
 const quiet: DomainStates = { body: 'unmentioned', food: 'unmentioned', sleep: 'unmentioned', mood: 'unmentioned', social: 'unmentioned', activity: 'unmentioned' };
@@ -58,6 +59,12 @@ describe('glance helpers', () => {
     for (const s of ['unmentioned', 'nodata', 'missed', 'nocall', 'notyet', 'notshared'] as const) expect(STATES[s].sev).toBe('none');
     expect(STATES.notes.sev).toBe('system');
     expect(new Set(['missed', 'nocall', 'notyet'].map((s) => STATES[s as 'missed'].tone)).size).toBe(3);
+  });
+
+  it('draws a state with a staff indicator in that indicator\'s symbol, so family and staff read the same marks', () => {
+    for (const s of ['good', 'mixed', 'concern', 'unmentioned', 'nodata', 'notes', 'notshared'] as const) {
+      expect(STATES[s].symbol).toBe(SEVERITY[STATES[s].sev].symbol);
+    }
   });
 
   it('labels days, the latest call and the next call in Japan time', () => {

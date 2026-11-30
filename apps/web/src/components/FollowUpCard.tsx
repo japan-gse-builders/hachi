@@ -1,13 +1,15 @@
 import { useId, useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { audioAt, formatWhen } from '../format';
+import { formatWhen } from '../format';
 import { answerStartMs, awaitsApproval, followUpFailure, MAX_FOLLOW_UP_TOPICS, togglePick } from '../followUp';
 import type { CaseDetail, FollowUpItem } from '../types';
+import { expiredMediaLabel, isMediaExpired, RecordingPlayer } from './RecordingPlayer';
 import '../styles/followup.css';
 
 type Props = {
   caseId: string;
+  residentId: string;
   followUps: FollowUpItem[];
   options: { id: string; label: string }[];
   state: NonNullable<CaseDetail['followUpState']>;
@@ -27,7 +29,7 @@ const WHY_NOT: Partial<Record<Props['state'], string>> = {
  * question Gemini drafted, approve that exact wording, and see the answer once it has been asked.
  * Nothing is asked until a person has approved it.
  */
-export function FollowUpCard({ caseId, followUps, options, state, onChanged }: Props) {
+export function FollowUpCard({ caseId, residentId, followUps, options, state, onChanged }: Props) {
   const { token } = useAuth();
   const legendId = useId();
   const [picked, setPicked] = useState<string[]>([]);
@@ -87,7 +89,7 @@ export function FollowUpCard({ caseId, followUps, options, state, onChanged }: P
         <ul className="follow-up-list">
           {followUps.map((f) => (
             <li key={f.id} className={`follow-up-item follow-up-${f.status}`}>
-              <FollowUpEntry f={f} busy={busy} run={run} />
+              <FollowUpEntry residentId={residentId} f={f} busy={busy} run={run} />
             </li>
           ))}
         </ul>
@@ -96,7 +98,7 @@ export function FollowUpCard({ caseId, followUps, options, state, onChanged }: P
   );
 }
 
-function FollowUpEntry({ f, busy, run }: { f: FollowUpItem; busy: string; run: (key: string, path: string, body?: unknown) => Promise<void> }) {
+function FollowUpEntry({ residentId, f, busy, run }: { residentId: string; f: FollowUpItem; busy: string; run: (key: string, path: string, body?: unknown) => Promise<void> }) {
   const working = busy !== '';
   const r = f.result;
   return (
@@ -156,10 +158,10 @@ function FollowUpEntry({ f, busy, run }: { f: FollowUpItem; busy: string; run: (
           <p className="meta">{r.outcome === 'answered' ? 'Answer' : 'Not confirmed (未確認)'}{r.callAt ? ` · call of ${formatWhen(r.callAt)} JST` : ''}</p>
           <p>{r.text}</p>
           {r.quote && <p className="line-clamp">“{r.quote}”</p>}
-          {r.audioUrl && (
-            <audio controls preload="none" aria-label="Recording of the answer" src={audioAt(r.audioUrl, answerStartMs(r.startMs))}>
-              <track kind="captions" />
-            </audio>
+          {r.media.expired || isMediaExpired(r.media, new Date()) ? (
+            r.callId && <p className="meta">{expiredMediaLabel}</p>
+          ) : (
+            r.recordingAvailable && r.callId && <RecordingPlayer residentId={residentId} callId={r.callId} startMs={answerStartMs(r.startMs)} />
           )}
         </div>
       )}
@@ -181,7 +183,7 @@ export function FollowUpSection({ detail, onChanged }: { detail: CaseDetail; onC
     <details className="disclosure case-section" open={opened ?? waiting} onToggle={(e) => setOpened(e.currentTarget.open)}>
       <summary>Check on the next call{waiting && <span className="disclosure-peek">Needs your approval</span>}</summary>
       <div className="disclosure-body">
-        <FollowUpCard caseId={detail.case.id} followUps={followUps} options={detail.followUpOptions ?? []} state={detail.followUpState ?? 'disabled'} onChanged={onChanged} />
+        <FollowUpCard caseId={detail.case.id} residentId={detail.resident.id} followUps={followUps} options={detail.followUpOptions ?? []} state={detail.followUpState ?? 'disabled'} onChanged={onChanged} />
       </div>
     </details>
   );

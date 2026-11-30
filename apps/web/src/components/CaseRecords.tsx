@@ -1,4 +1,5 @@
-import { channelList, deliveryLabel, eventLabel, formatWhen, phoneDisplay } from '../format';
+import { channelList, deliveryLabel, eventLabel, formatWhen } from '../format';
+import { PhoneLink } from './PhoneLink';
 import type { Severity } from '../signals';
 import type { CaseDetail } from '../types';
 import { SeverityChip } from './Signals';
@@ -57,7 +58,7 @@ export function CaseAbout({ detail }: { detail: CaseDetail }) {
           <dd>
             {r.staff ? (
               <>
-                {r.staff.name} · <a href={`tel:${r.staff.phone}`}>{phoneDisplay(r.staff.phone)}</a>
+                {r.staff.name} · <PhoneLink phone={r.staff.phone} />
                 {r.staff.email && <> · <a href={`mailto:${r.staff.email}`}>{r.staff.email}</a></>}
               </>
             ) : (

@@ -1,6 +1,28 @@
 import { notificationTask, type TaskQueue } from '@hachi/cloud';
-import { NotFoundError, orgMayContactPeople, recordNotificationOnCase, type DeliveryFailure, type OutboxEntry, type Store } from '@hachi/store';
+import { familyEmergencyNotice } from '@hachi/core';
+import {
+  destinationAllowed,
+  isDemo,
+  mayContactPeople,
+  NotFoundError,
+  recordNotificationOnCase,
+  type DeliveryFailure,
+  type Organization,
+  type OutboxEntry,
+  type Store,
+} from '@hachi/store';
 import { DeliveryError, type Senders } from './channels.js';
+
+/**
+ * A push token says nothing about whose phone it is. Tokens are only ever collected from the family
+ * contact's own account, so a push is allowed when that contact is one of the test destinations.
+ */
+async function demoMayReach(store: Store, org: Organization, entry: OutboxEntry): Promise<boolean> {
+  if (entry.channel !== 'push') return destinationAllowed(org, entry.channel, entry.address);
+  const family = (await store.getResident(entry.residentId))?.family;
+  if (entry.recipient !== 'family' || !family?.pushTokens?.includes(entry.address)) return false;
+  return destinationAllowed(org, 'sms', family.sms) || destinationAllowed(org, 'email', family.email);
+}
 
 export interface WorkerDeps {
   store: Store;
@@ -46,6 +68,7 @@ export async function deliver(deps: WorkerDeps, id: string): Promise<DeliveryOut
   let entry: OutboxEntry;
   try {
     entry = await store.updateOutbox(id, (e) => {
+      claimed = false;
       if (e.status !== 'pending') return null;
       if (e.leaseUntil && e.leaseUntil > nowIso) return null;
       claimed = true;
@@ -70,8 +93,18 @@ export async function deliver(deps: WorkerDeps, id: string): Promise<DeliveryOut
   // Not held for later: an alert sent days late, once the organization is verified, would mislead.
   // An entry written by a service from before organizations has none of its own; its resident's decides.
   const orgId = entry.orgId || (await store.getResident(entry.residentId))?.orgId;
-  if (!(await orgMayContactPeople(store, orgId))) {
+  const org = orgId ? await store.getOrganization(orgId) : null;
+  if (!mayContactPeople(org)) {
     const error = { code: 'organization_unverified', message: 'Hachi has not verified this organization yet, so it sends nothing for it', retryable: false };
+    await finish({ status: 'skipped', lastError: error });
+    return { outcome: 'skipped', error };
+  }
+  if (isDemo(org) && !(await demoMayReach(store, org, entry))) {
+    const error = {
+      code: 'destination_not_allowed',
+      message: 'This is a demo organization, and the address is not one of its registered test destinations',
+      retryable: false,
+    };
     await finish({ status: 'skipped', lastError: error });
     return { outcome: 'skipped', error };
   }
@@ -83,9 +116,30 @@ export async function deliver(deps: WorkerDeps, id: string): Promise<DeliveryOut
     return { outcome: 'skipped', error };
   }
 
+  let outgoing = entry;
+  if (entry.recipient === 'family' && (entry.kind === 'loneliness' || (!entry.kind && entry.urgency === 'emergency'))) {
+    const resident = await store.getResident(entry.residentId);
+    if (!resident || resident.orgId !== orgId) {
+      const error = { code: 'resident_unavailable', message: 'The resident is no longer available for this notification', retryable: false };
+      await finish({ status: 'skipped', lastError: error });
+      return { outcome: 'skipped', error };
+    }
+    const consent = resident.consent;
+    const allowed = consent?.shareMood && (consent.lastWithdrawal?.revision ?? 0) === (entry.familySharingRevision ?? 0);
+    if (!allowed) {
+      if (entry.kind === 'loneliness') {
+        const error = { code: 'family_sharing_not_allowed', message: 'This update no longer has the resident’s sharing approval', retryable: false };
+        await finish({ status: 'skipped', lastError: error });
+        return { outcome: 'skipped', error };
+      }
+      const locale = entry.familyAlertLocale ?? (entry.subject.startsWith('【') ? 'ja' : 'en');
+      outgoing = { ...entry, ...familyEmergencyNotice(resident.name, locale, entry.channel) };
+    }
+  }
+
   let providerId: string | undefined;
   try {
-    ({ providerId } = await sender.send(entry));
+    ({ providerId } = await sender.send(outgoing));
   } catch (err) {
     const error = failure(err);
     if (error.code === 'destination_not_allowed') {
@@ -100,7 +154,10 @@ export async function deliver(deps: WorkerDeps, id: string): Promise<DeliveryOut
     return { outcome: 'failed', error };
   }
 
-  const sent = await finish({ status: 'sent', sentAt: deps.now().toISOString(), ...(providerId ? { providerId } : {}) });
+  const sent = await finish({
+    status: 'sent', sentAt: deps.now().toISOString(), ...(providerId ? { providerId } : {}),
+    ...(outgoing !== entry ? { subject: outgoing.subject, body: outgoing.body } : {}),
+  });
   await recordNotificationOnCase(store, sent);
   return { outcome: 'sent', ...(providerId ? { providerId } : {}) };
 }

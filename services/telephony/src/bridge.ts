@@ -1,5 +1,5 @@
-import { gatewayVerdict, hasCallConsent } from '@hachi/core';
-import { orgMayContactPeople, type EmergencyLeg, type Resident } from '@hachi/store';
+import { gatewayVerdict, permitsCall } from '@hachi/core';
+import { destinationAllowed, mayContactPeople, type EmergencyLeg, type Resident } from '@hachi/store';
 import { scheduleRetry, type CallDeps } from './calls.js';
 import { escapeXml, streamTwiml, TelephonyError } from './twilio.js';
 
@@ -51,7 +51,7 @@ export async function afterStream(deps: CallDeps, ids: CallIds): Promise<string>
   if (ended && ended !== 'gateway_error') return HANGUP;
 
   const resident = await deps.store.getResident(ids.residentId);
-  if (!resident?.active || !hasCallConsent(resident.callConsent)) return HANGUP;
+  if (!resident?.active || !permitsCall(resident.callConsent, call.consentRevision)) return HANGUP;
 
   // The gateway records what went wrong before closing the stream, so this reads a verdict about
   // this very call. Reconnecting into a fault that meets every session identically costs nine Live
@@ -78,12 +78,13 @@ export async function afterStream(deps: CallDeps, ids: CallIds): Promise<string>
       retryable: retry,
     },
   }));
-  if (retry) {
-    await scheduleRetry(deps, { residentId: ids.residentId, localDate: call.localDate!, attempt: call.attempt! });
-  }
+  const queued = retry && await scheduleRetry(deps, {
+    residentId: ids.residentId, localDate: call.localDate!, attempt: call.attempt!,
+    ...(call.consentRevision ? { consentRevision: call.consentRevision } : {}),
+  });
   const apology = down
     ? "I'm sorry, our system isn't working at the moment, so we can't talk today. Your care team can see that we could not reach you. Goodbye."
-    : retry
+    : queued
       ? "I'm sorry, we're having a technical problem. We will call you back in a few minutes. Goodbye."
       : "I'm sorry, we're having a technical problem, so we can't talk right now. Your care team can see that the call did not work. Goodbye.";
   return `<Response>${say(deps, apology)}<Hangup/></Response>`;
@@ -125,6 +126,8 @@ function alertTwiml(deps: CallDeps, r: Resident, ids: CallIds): string {
   );
 }
 
+export const DEMO_LEG_REFUSED = 'Not rung: this is a demo organization, and the number is not one of its registered test phones';
+
 export type TransferOutcome =
   | { outcome: 'skipped'; reason: 'no_emergency' | 'no_contacts' | 'organization_unverified' }
   | { outcome: 'placed'; legs: EmergencyLeg[] }
@@ -138,7 +141,8 @@ export async function emergencyTransfer(deps: CallDeps, ids: CallIds): Promise<T
   const [resident, call] = await Promise.all([deps.store.getResident(ids.residentId), deps.store.getCall(ids.residentId, ids.callId)]);
   if (!resident || !call?.emergency) return { outcome: 'skipped', reason: 'no_emergency' };
   // A call only starts for a verified organization; this holds whatever else comes to create one.
-  if (!(await orgMayContactPeople(deps.store, resident.orgId))) return { outcome: 'skipped', reason: 'organization_unverified' };
+  const org = resident.orgId ? await deps.store.getOrganization(resident.orgId) : null;
+  if (!mayContactPeople(org)) return { outcome: 'skipped', reason: 'organization_unverified' };
   const targets = emergencyTargets(resident);
   if (!targets.length) return { outcome: 'skipped', reason: 'no_contacts' };
 
@@ -148,6 +152,8 @@ export async function emergencyTransfer(deps: CallDeps, ids: CallIds): Promise<T
     targets
       .filter((t) => !placed.has(t.to))
       .map(async (t): Promise<EmergencyLeg> => {
+        // Kept as a leg, so staff can see who was not rung and why.
+        if (!destinationAllowed(org, 'voice', t.to)) return { ...t, error: DEMO_LEG_REFUSED };
         try {
           const { providerCallId } = await deps.telephony.placeCall({
             to: t.to,

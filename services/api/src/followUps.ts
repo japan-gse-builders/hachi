@@ -17,11 +17,12 @@ import {
   validTopics,
   type FollowUp,
   type FollowUpOutcome,
+  type CallMediaRetention,
   type FollowUpTopic,
   type Locale,
   type SpendSettings,
 } from '@hachi/core';
-import { NotFoundError, type CallRecord, type CaseEvent, type Store, type StoredCase } from '@hachi/store';
+import { callMediaState, NotFoundError, type CallRecord, type CaseEvent, type Store, type StoredCase } from '@hachi/store';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AuditInput } from './accounts.js';
@@ -77,22 +78,35 @@ export interface FollowUpView {
     outcome: FollowUpOutcome;
     /** The sentence staff read: the answer, or why there is none. */
     text: string;
+    /** The resident's own words. Empty once the call's retention period has ended, like the transcript it comes from. */
     quote: string | null;
+    callId: string | null;
     startMs: number | null;
+    endMs: number | null;
     callAt: string | null;
-    audioUrl: string | null;
+    /** Whether the answer can be played, through the recording endpoint, which checks retention again. */
+    recordingAvailable: boolean;
+    media: { expired: boolean; expiresAt: string | null };
   } | null;
 }
 
-type Signer = { sign(gsUri: string): Promise<string> };
-
-/** Staff only. The recording is signed only for an answer that has one, and only the call it came from. */
-export async function followUpView(f: FollowUp, calls: CallRecord[], signer: Signer, locale: Locale, now: Date): Promise<FollowUpView> {
+/**
+ * Staff only. The answer's recording is not linked here: the page plays it through the recording
+ * endpoint, which checks the organization's retention period each time. The resident's words follow
+ * the same period as the transcript they come from.
+ */
+export function followUpView(
+  f: FollowUp,
+  calls: ReadonlyMap<string, CallRecord> | ReadonlyArray<CallRecord>,
+  locale: Locale,
+  now: Date,
+  retention?: CallMediaRetention,
+): FollowUpView {
   const r = f.result;
-  const call = r?.callId ? calls.find((c) => c.id === r.callId) : undefined;
+  const call = r?.callId ? (Array.isArray(calls) ? calls.find((c) => c.id === r.callId) : (calls as ReadonlyMap<string, CallRecord>).get(r.callId)) : undefined;
+  const media = call ? callMediaState(call, retention, now) : { expired: Boolean(r?.callId && retention), expiresAt: null };
   return {
     id: f.id,
-    // A topic taken off the list later must not take the whole case page down with it.
     topics: f.topics.map((id) => ({ id, label: FOLLOW_UP_TOPICS.find((t) => t.id === id)?.label[locale] ?? id })),
     question: f.question,
     summary: f.summary,
@@ -110,10 +124,13 @@ export async function followUpView(f: FollowUp, calls: CallRecord[], signer: Sig
           at: r.at,
           outcome: r.outcome,
           text: r.outcome === 'answered' ? (r.answer ?? '') : FOLLOW_UP_UNCONFIRMED_TEXT[locale][r.outcome],
-          quote: r.quote ?? null,
-          startMs: r.startMs ?? null,
+          quote: media.expired ? '' : (r.quote ?? null),
+          callId: r.callId ?? null,
+          startMs: media.expired ? null : (r.startMs ?? null),
+          endMs: media.expired ? null : (r.endMs ?? null),
           callAt: call?.startedAt ?? null,
-          audioUrl: r.outcome === 'answered' && call?.audioUri ? await signer.sign(call.audioUri) : null,
+          recordingAvailable: Boolean(r.outcome === 'answered' && call?.audioUri && !media.expired),
+          media,
         }
       : null,
   };
@@ -128,7 +145,6 @@ export interface FollowUpRoutes {
   newId: () => string;
   requireStaff: (req: FastifyRequest) => Promise<StaffPrincipal>;
   audit: (req: FastifyRequest, staff: StaffPrincipal, input: AuditInput) => Promise<void>;
-  signer: Signer;
   localeOf: (req: FastifyRequest) => Locale;
 }
 
@@ -205,7 +221,7 @@ export function registerFollowUpRoutes(app: FastifyInstance, ctx: FollowUpRoutes
     throw new HttpError(502, 'Could not draft a suitable question. Try again, or choose different topics.', 'question_rejected');
   };
 
-  const view = (f: FollowUp, calls: CallRecord[], locale: Locale) => followUpView(f, calls, ctx.signer, locale, now());
+  const view = (f: FollowUp, locale: Locale) => followUpView(f, [], locale, now());
 
   app.post<{ Params: { id: string } }>('/api/cases/:id/follow-ups', async (req, reply) => {
     const staff = await ctx.requireStaff(req);
@@ -232,7 +248,7 @@ export function registerFollowUpRoutes(app: FastifyInstance, ctx: FollowUpRoutes
       return { case: { ...c, followUps: [...(c.followUps ?? []), f] }, events: [] };
     });
     await ctx.audit(req, staff, { action: 'case.follow_up', target: { type: 'case', id: req.params.id }, detail: { step: 'drafted', followUp: f.id, topics: topics.join(',') } });
-    return reply.status(201).send({ followUp: await view(f, [], locale) });
+    return reply.status(201).send({ followUp: view(f, locale) });
   });
 
   app.post<{ Params: { id: string; fid: string } }>('/api/cases/:id/follow-ups/:fid/regenerate', async (req) => {
@@ -254,7 +270,7 @@ export function registerFollowUpRoutes(app: FastifyInstance, ctx: FollowUpRoutes
       return { case: withFollowUp(c, saved), events: [] };
     });
     await ctx.audit(req, staff, { action: 'case.follow_up', target: { type: 'case', id: req.params.id }, detail: { step: 'redrafted', followUp: req.params.fid } });
-    return { followUp: await view(saved!, [], locale) };
+    return { followUp: view(saved!, locale) };
   });
 
   app.post<{ Params: { id: string; fid: string } }>('/api/cases/:id/follow-ups/:fid/approve', async (req) => {
@@ -275,7 +291,7 @@ export function registerFollowUpRoutes(app: FastifyInstance, ctx: FollowUpRoutes
       return { case: withFollowUp(c, saved), events: [event] };
     });
     await ctx.audit(req, staff, { action: 'case.follow_up', target: { type: 'case', id: req.params.id }, detail: { step: 'approved', followUp: req.params.fid } });
-    return { followUp: await view(saved!, [], locale) };
+    return { followUp: view(saved!, locale) };
   });
 
   app.post<{ Params: { id: string; fid: string } }>('/api/cases/:id/follow-ups/:fid/discard', async (req) => {
@@ -296,6 +312,6 @@ export function registerFollowUpRoutes(app: FastifyInstance, ctx: FollowUpRoutes
       return { case: withFollowUp(c, saved), events: f.status === 'proposed' ? [] : [event] };
     });
     await ctx.audit(req, staff, { action: 'case.follow_up', target: { type: 'case', id: req.params.id }, detail: { step: 'discarded', followUp: req.params.fid } });
-    return { followUp: await view(saved!, [], locale) };
+    return { followUp: view(saved!, locale) };
   });
 }

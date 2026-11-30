@@ -96,6 +96,7 @@ export interface IncompleteAnalysis {
   notChecked: string;
   checked: string;
   reanalysisRequested: boolean;
+  mediaExpired?: true;
 }
 
 export interface IncompleteAnalyses {
@@ -174,12 +175,19 @@ export interface ContactRequest {
   requestedAt: string;
 }
 
+export interface CallMedia {
+  expired: boolean;
+  expiresAt: string | null;
+}
+
 export interface Evidence {
   callId: string;
   quote: string;
   startMs?: number;
   endMs?: number;
-  audioUrl: string | null;
+  audioUrl?: string | null;
+  recordingAvailable?: boolean;
+  media?: CallMedia;
 }
 
 export interface CaseDetail {
@@ -243,11 +251,15 @@ export interface CaseDetail {
     /** Missing from older servers; null for calls analysed before tags existed. */
     wellbeing?: StaffWellbeing | null;
     hasTranscript?: boolean;
+    recordingAvailable?: boolean;
+    media?: CallMedia;
     transcript?: { speaker: 'resident' | 'agent'; text: string; startMs: number; endMs: number }[];
   }[];
   speechTrend: SpeechPoint[];
   /** Missing from servers older than the speech chart; null until the resident has a baseline. */
   speechBaseline?: SpeechBaseline | null;
+  /** F02: R3 cases only. Missing from servers older than the comparison, and null for other cases. */
+  speechComparison?: SpeechComparison | null;
   screening?: Screening;
   /** F03: the questions asked for on this case, newest first. Missing from servers older than it. */
   followUps?: FollowUpItem[];
@@ -279,10 +291,14 @@ export interface FollowUpItem {
     at: string;
     outcome: 'answered' | 'no_answer' | 'not_reached' | 'not_reviewed';
     text: string;
+    /** The resident's words; empty once the call's retention period has ended. */
     quote: string | null;
+    callId: string | null;
     startMs: number | null;
+    endMs: number | null;
     callAt: string | null;
-    audioUrl: string | null;
+    recordingAvailable: boolean;
+    media: CallMedia;
   } | null;
 }
 
@@ -323,6 +339,32 @@ export interface SpeechBaseline {
   to: string;
   callCount: number;
   ranges: Record<string, { audio?: UsualRange; transcript?: UsualRange } | undefined>;
+}
+
+/** One answer to a set question, with where it is in the recording. */
+export interface ComparedAnswer {
+  callId: string;
+  at: string;
+  answer: string;
+  quote: string;
+  startMs: number;
+  endMs: number;
+}
+
+export interface SpeechComparison {
+  callId: string | null;
+  at: string | null;
+  /** The features that moved, with the usual average and the average over the recent calls. */
+  changes: { feature: string; label: string; baselineMean: number; recentMean: number }[];
+  /** How many recent calls `recentMean` averages; null when the detection did not record it. */
+  averagedOver: number | null;
+  recentCalls: number;
+  recentRecordings: number;
+  usualCalls: number;
+  usualRecordings: number;
+  questions: { itemId: string; question: string; usual: ComparedAnswer; usualFromBaseline: boolean; recent: ComparedAnswer }[];
+  /** Why nothing could be compared; null when there are questions to show. */
+  message: string | null;
 }
 
 export type DomainState = 'good' | 'mixed' | 'concern' | 'unmentioned';
@@ -410,7 +452,7 @@ export interface Resident {
   /** The staff member in charge, who gets the alerts: copied from the responsible staff member's account. */
   staff?: { uid?: string; name: string; phone: string; sms?: string; email?: string };
   /** Absent until a staff member has recorded what the resident agreed to, which counts as "no". */
-  consent?: { shareMood?: boolean; recordedAt?: string; recordedBy?: string };
+  consent?: { shareMood?: boolean; recordedAt?: string; recordedBy?: string; lastWithdrawal?: import('./privacy').ConsentWithdrawal };
   callConsent?: import('./privacy').CallConsent;
   /** The call holding this resident's line, if any; stale once `until` has passed (issue #13). */
   callSlot?: { callId: string; at: string; until: string };

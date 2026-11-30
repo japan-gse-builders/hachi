@@ -8,6 +8,8 @@ declare module 'fastify' {
     identity: Identity | null;
     /** Resolved once per request by `requireStaff`. */
     staff: StaffPrincipal | null;
+    /** The response is about a demo organization, so every phone number in it goes out masked. */
+    maskPhones: boolean;
   }
 }
 
