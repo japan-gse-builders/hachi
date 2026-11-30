@@ -422,7 +422,7 @@ const CORRECTABLE: string[][] = [
 ];
 const FILLERS = ['um', 'uh', 'er'];
 
-function fill(r: Rng, template: string, p: PersonProfile): string {
+export function fill(r: Rng, template: string, p: PersonProfile): string {
   const rel = pick(r, p.vocab.relatives);
   const out = template
     .replace(/\{relative\}/g, `my ${rel.rel} ${rel.name}`)

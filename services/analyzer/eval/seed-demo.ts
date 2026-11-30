@@ -5,7 +5,8 @@
  * Dates are shifted so the last call is today. Residents are paused (no calls are placed) and have
  * no contact details, so nobody is called or notified. Everything is marked `synthetic: true`.
  * Names and household notes are made up (`demo-names.json`). Gemini results cached by `eval:r3`
- * are reused.
+ * are reused for the conversation itself; each call also asks that day's set questions, so the
+ * case page has answers to compare (F02).
  *
  *   npm run seed:demo -w @hachi/analyzer -- --org <orgId> [--seed 2026] [--people syn-c1,syn-c2,syn-s1] [--dry-run] [--reset]
  *     [--family-login-of <residentId>]
@@ -13,7 +14,9 @@
  * --org is the organization whose staff will see the demo residents.
  *
  * --reset first deletes those demo residents (only if marked synthetic) with their calls, cases
- * and recordings, so the demo can be rebuilt with today's dates and current code.
+ * and recordings, so the demo can be rebuilt with today's dates and current code. What operators
+ * set on a resident since (`KEPT_ON_RESET`: assigned staff, family logins, portrait, consents...)
+ * is carried over to the rebuilt one.
  *
  * --family-login-of lets the family emails of that resident open the demo family dashboards. Only
  * `familyLookup` is set, never `family`, because notifications go to `family`.
@@ -25,7 +28,7 @@ import { parseArgs } from 'node:util';
 import { GoogleGenAI } from '@google/genai';
 import type { TaskQueue } from '@hachi/cloud';
 import { FirestoreStore, type CallRecord, type Resident } from '@hachi/store';
-import { parseSpendSettings } from '@hachi/core';
+import { itemsForCall, parseSpendSettings } from '@hachi/core';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
@@ -34,6 +37,7 @@ import { GeminiListener, LISTENING_INSTRUCTION, type ListeningReview, type Recor
 import { analyzeCall, type WorkerDeps } from '../src/worker.js';
 import { mixCall, trimSilence, type Clip } from './mix.js';
 import { generateScenario, HACHI_VOICE, hashSeed, type PersonProfile, type ScriptedCall } from './scenario.js';
+import { withSetQuestions } from './set-questions.js';
 import { CloudTts, TTS_SAMPLE_RATE } from './tts.js';
 
 const { values: args } = parseArgs({
@@ -160,9 +164,18 @@ if (args['family-login-of']) {
   console.log(`demo family dashboards open to ${familyLogins.length} family email(s) of ${owner.id}`);
 }
 
+const KEPT_ON_RESET = ['name', 'householdNotes', 'portrait', 'staff', 'owner', 'family', 'familyAccess', 'familyLookup', 'consent', 'callConsent', 'active'] as const;
+const FAMILY_LOGIN_FIELDS: readonly string[] = ['familyAccess', 'familyLookup'];
+
+function keptSettings(existing: Resident): Partial<Resident> {
+  const fields = KEPT_ON_RESET.filter((k) => existing[k] !== undefined && !(familyLogins.length && FAMILY_LOGIN_FIELDS.includes(k)));
+  return Object.fromEntries(fields.map((k) => [k, existing[k]]));
+}
+
 async function seedPerson({ profile: p, calls }: (typeof people)[number]): Promise<void> {
   const residentId = `demo-${p.id}`;
   const existing = await store.getResident(residentId);
+  const kept = existing && args.reset ? keptSettings(existing) : {};
   if (existing && args.reset) {
     if (!existing.synthetic) throw new Error(`${residentId} is not marked synthetic; refusing to delete it`);
     const cases = await db.collection('cases').where('residentId', '==', residentId).get();
@@ -201,18 +214,22 @@ async function seedPerson({ profile: p, calls }: (typeof people)[number]): Promi
     synthetic: true,
     createdAt: serviceStartedAt,
     updatedAt: new Date().toISOString(),
+    ...kept,
   };
-  console.log(`${residentId}: ${named.name}, ${p.change} (${p.note}), ${calls.length} calls from ${calls[0]!.startedAt.slice(0, 10)} (+${shift / DAY} days)`);
+  const keptNote = Object.keys(kept).length ? `, keeping ${Object.keys(kept).join(', ')}` : '';
+  console.log(`${residentId}: ${resident.name}, ${p.change} (${p.note}), ${calls.length} calls from ${calls[0]!.startedAt.slice(0, 10)} (+${shift / DAY} days)${keptNote}`);
   if (args['dry-run']) return;
   await store.createResident(resident);
 
-  for (const sc of calls) {
+  for (const scripted of calls) {
+    const startedAt = shifted(scripted.startedAt);
+    // The questions the worker will look for answers to: by date, as in `analyzeCall`.
+    const sc = withSetQuestions(seed, scripted, p, itemsForCall(serviceStartedAt.slice(0, 10), startedAt.slice(0, 10)));
     const mixed = await render(sc, p);
     const path = `synthetic-demo/${residentId}/${sc.id}.wav`;
     const audioUri = `gs://${bucket}/${path}`;
     await objects.file(path).save(mixed.wav, { contentType: 'audio/wav', resumable: false });
     wavs.set(audioUri, mixed.wav);
-    const startedAt = shifted(sc.startedAt);
     const endedAt = new Date(Date.parse(startedAt) + mixed.durationMs).toISOString();
     const call: CallRecord = {
       id: sc.id,
@@ -241,7 +258,8 @@ async function seedPerson({ profile: p, calls }: (typeof people)[number]): Promi
     const f = saved?.speech?.features;
     console.log(
       `  ${p.name} day ${String(sc.day).padStart(2)} ${result.outcome}${'rules' in result && result.rules.length ? ` ${result.rules.join(',')}` : ''}` +
-        (f ? ` latency ${f.responseLatencyMs ?? '-'} ms, repairs ${f.repairRate?.toFixed(1) ?? '-'}/100` : ''),
+        (f ? ` latency ${f.responseLatencyMs ?? '-'} ms, repairs ${f.repairRate?.toFixed(1) ?? '-'}/100` : '') +
+        `, answer clips ${saved?.analysis?.clips?.map((c) => c.itemId).join(' ') || 'none'}`,
     );
   }
 }

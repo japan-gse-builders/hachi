@@ -1,4 +1,4 @@
-import { measureVoiceTiming, parseWav, tokenize } from '@hachi/core';
+import { itemsForCall, measureVoiceTiming, parseWav, SCREEN_ITEMS, tokenize } from '@hachi/core';
 import { describe, expect, it } from 'vitest';
 import { pearson, renderReport, summarise, type CallResult, type PersonInfo } from '../eval/metrics.js';
 import { mixCall, stereoWav, trimSilence, type Clip } from '../eval/mix.js';
@@ -14,6 +14,7 @@ import {
   rng,
   SERVICE_STARTED_AT,
 } from '../eval/scenario.js';
+import { askItem, REPLIES, withSetQuestions } from '../eval/set-questions.js';
 
 const RATE = 8000;
 
@@ -106,6 +107,51 @@ describe('synthetic scenario', () => {
     const b = rng(42);
     expect([a(), a(), a()]).toEqual([b(), b(), b()]);
     expect(PEOPLE.every((p) => /^syn-/.test(p.id))).toBe(true);
+  });
+});
+
+describe('demo set questions', () => {
+  const edith = generateScenario(2026).people.find((p) => p.profile.id === 'syn-c1')!;
+  const walter = generateScenario(2026).people.find((p) => p.profile.id === 'syn-c2')!;
+
+  it('has a reply for every set question, on one of its own answers', () => {
+    for (const item of SCREEN_ITEMS) expect(item.options[REPLIES[item.id]!.option]).toBeDefined();
+    expect(Object.keys(REPLIES).sort()).toEqual(SCREEN_ITEMS.map((i) => i.id).sort());
+  });
+
+  it('asks the item in its own words and reads out its answers', () => {
+    const byId = (id: string) => SCREEN_ITEMS.find((i) => i.id === id)!;
+    expect(askItem(byId('kcl.date'))).toBe('Are there times when you do not know what today’s date is? Yes or no?');
+    expect(askItem(byId('uls3.left_out'))).toBe('How often do you feel left out? Would you say Hardly ever or never, some of the time, or often?');
+    expect(askItem(byId('phq2.down'))).toMatch(/^Over the last two weeks, how often have you been bothered by feeling down, depressed, or hopeless\? Would you say Not at all, several days, more than half the days, or nearly every day\?$/);
+  });
+
+  it('puts the questions before the goodbye, each answered after the person’s usual pause in that call', () => {
+    const call = edith.calls.find((c) => c.day === 32)!;
+    const items = itemsForCall('2026-06-01', '2026-07-03');
+    const out = withSetQuestions(2026, call, edith.profile, items);
+    expect(out.turns).toHaveLength(call.turns.length + 4);
+    expect(out.turns.slice(0, -5)).toEqual(call.turns.slice(0, -1));
+    expect(out.turns.at(-1)).toEqual(call.turns.at(-1));
+    expect(out.turns.at(-5)!.text).toContain(askItem(items[0]!));
+    expect(out.turns.at(-3)!.text).toContain(askItem(items[1]!));
+    const gaps = call.turns.filter((t) => t.speaker === 'resident').map((t) => t.gapBeforeMs).sort((a, b) => a - b);
+    const median = gaps[Math.floor(gaps.length / 2)]!;
+    for (const t of [out.turns.at(-4)!, out.turns.at(-2)!]) {
+      expect(t.speaker).toBe('resident');
+      expect(t.gapBeforeMs / median).toBeGreaterThan(0.9);
+      expect(t.gapBeforeMs / median).toBeLessThan(1.11);
+    }
+    expect(withSetQuestions(2026, call, edith.profile, items)).toEqual(out);
+    expect(withSetQuestions(2026, call, edith.profile, [])).toBe(call);
+  });
+
+  it('adds self-repairs to replies only once a repair change has set in', () => {
+    const items = itemsForCall('2026-06-01', '2026-06-04');
+    const replies = (day: number) =>
+      withSetQuestions(2026, walter.calls.find((c) => c.day === day)!, walter.profile, items).turns.filter((t, i, ts) => t.speaker === 'resident' && i >= ts.length - 5);
+    for (const t of replies(3)) expect(t.spoken).toBe(t.text);
+    for (const t of replies(32)) expect(t.spoken).not.toBe(t.text);
   });
 });
 
