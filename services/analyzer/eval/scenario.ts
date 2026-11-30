@@ -408,6 +408,119 @@ const OFF_TOPIC = [
 
 const COLD = ['I have caught a bit of a cold, my throat is sore and my nose is all blocked up.', 'Sorry if I sound croaky, it is this cold.'];
 
+/**
+ * Dialogue for `style: 'demo'`, the calls shown on the hosted demo (`seed:demo`): each answer opens
+ * with a sentence that answers the question, weekly events keep their weekday, the first relative
+ * (who lives far away) only phones, and Hachi's acknowledgements fit any answer. Pauses and
+ * disfluencies are drawn as for the evaluation, so the speech change is the same.
+ * `{far}` / `{near}`: the first / second relative. `{asked}`: the hobby Hachi asked about.
+ */
+const DEMO_QUESTIONS: Record<Topic, string[]> = {
+  feeling: ['How are you feeling today?', 'How have you been feeling since we last spoke?'],
+  meals: ['What have you been eating these last few days?'],
+  yesterday: ['What did you get up to yesterday?'],
+  family: ['Has anyone been in touch this week?'],
+  hobby: ['Have you had time for {asked} lately?'],
+  plans: ['Is anything coming up this week?'],
+  weather: ['How has the weather been where you are?'],
+};
+
+const DEMO_ACKS = ['Thank you for telling me.', 'I see.', 'Mm, I understand.', 'Thank you.'];
+
+const DEMO: Record<Topic, { leads: string[]; more: string[] }> = {
+  feeling: {
+    leads: [
+      'I am feeling quite well today, thank you for asking.',
+      'Fairly good, thank you.',
+      'Not too bad, thank you.',
+      'I am in good spirits today.',
+      'Very well, thank you.',
+      'I am all right, thank you.',
+    ],
+    more: [
+      'I slept right through the night for once.',
+      'My knees have been a bit stiff this morning, but I cannot complain.',
+      'I had a nice hot bath last night and that helped.',
+      'I went to bed early with a good book.',
+      'My back is better than it was on {day}.',
+      'The sun came through the curtains this morning, which always cheers me up.',
+    ],
+  },
+  meals: {
+    leads: ['I had {breakfast} for breakfast, the same as most mornings.', 'I have a good appetite at the moment, I finish everything on my plate.'],
+    more: [
+      'For lunch yesterday I made myself {lunch}, and it was very good.',
+      'Last night I cooked {dinner}, and there is some left for today.',
+      '{near} brought me some fruit, so I had an apple after lunch.',
+      'I bought fresh bread on {day}, it was still warm when I got home.',
+      'I am trying to drink more water, I keep a glass by the kettle.',
+      'I had a cup of tea and two biscuits around four o’clock.',
+    ],
+  },
+  yesterday: {
+    leads: [
+      'Yesterday I walked down to {place} and back, which took most of the afternoon.',
+      'I spent most of yesterday on {hobby}, I lost track of the time completely.',
+      'Yesterday I tidied the kitchen and sorted out a drawer full of old letters.',
+      'I went to {place} with {friend} yesterday, and we had coffee afterwards.',
+      'I stayed in yesterday and watched {show} on the television.',
+    ],
+    more: [
+      'I did some washing and hung it out on the balcony to dry.',
+      'In the evening I wrote a postcard to my cousin in Manchester.',
+    ],
+  },
+  family: {
+    leads: [
+      '{far} rang me on {day} to ask how I was getting on.',
+      'Yes, {near} came round on {day} for a cup of tea.',
+      'My grandchildren sent me a drawing, it is on the fridge now.',
+      '{friend} popped round with some flowers from the garden.',
+    ],
+    more: [
+      '{far} is coming to visit next month, I am so looking forward to it.',
+      'We had a video call on Sunday, the little one has grown so much.',
+      'My {farRel} sends me photographs of the garden back home in England.',
+      'I spoke to my cousin on the phone for a long time, she sounds well.',
+    ],
+  },
+  hobby: {
+    leads: ['Yes, I have had time for {asked} most days, it keeps my mind busy.', 'Yes, I spent a good hour on {asked} yesterday.'],
+    more: [
+      'I finished a jigsaw of the Lake District, a thousand pieces.',
+      'I read two chapters of a mystery novel before bed every night.',
+      'I go to a small English conversation group at the community centre on {day}.',
+      'I have been listening to the radio, there was a lovely concert on {day} evening.',
+      'I potted some herbs on the balcony, basil and a bit of mint.',
+      '{friend} and I play cards together on {day} afternoons.',
+    ],
+  },
+  plans: {
+    leads: [
+      'On {day} I have a doctor’s appointment at the clinic near {place}.',
+      'I am meeting {friend} for lunch on {day}, we usually go to a little noodle shop.',
+      '{near} is taking me shopping at the weekend, I need new shoes.',
+      'Nothing special this week, just my usual walk to {place}.',
+      'The community centre is having a tea party on {day}, and I said I would bake something.',
+    ],
+    more: [
+      'I want to visit the temple garden when the autumn leaves change colour.',
+      'I will probably spend some time on {hobby} and keep the flat tidy.',
+      'I have to go to the post office to send a parcel to {far}.',
+    ],
+  },
+  weather: {
+    leads: [
+      'It has been quite warm, warmer than I am used to back in England.',
+      'It rained on {day}, but today it is clear and bright.',
+      'The mornings are getting cooler, I have put an extra blanket on the bed.',
+      'Lovely sunshine this morning, I sat on the balcony with my tea.',
+      'Grey and cloudy, but at least it is not too hot.',
+    ],
+    more: ['It was windy yesterday, the washing nearly blew away.', 'The forecast says a typhoon might come later in the week.'],
+  },
+};
+
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const TIMES = ['morning', 'afternoon', 'evening'];
 
@@ -436,6 +549,26 @@ function fill(r: Rng, template: string, p: PersonProfile): string {
     .replace(/\{show\}/g, () => pick(r, p.vocab.shows))
     .replace(/\{day\}/g, () => pick(r, DAYS))
     .replace(/\{time\}/g, () => pick(r, TIMES));
+  return out.charAt(0).toUpperCase() + out.slice(1);
+}
+
+/** Like `fill`, but a template's weekday and friend are the same in every call of that person. */
+function fillDemo(r: Rng, template: string, p: PersonProfile, asked?: string): string {
+  const fixed = <T>(xs: readonly T[], what: string) => xs[hashSeed(p.id, template, what) % xs.length]!;
+  const [far, near] = [p.vocab.relatives[0]!, p.vocab.relatives[1] ?? p.vocab.relatives[0]!];
+  const out = template
+    .replace(/\{far\}/g, `my ${far.rel} ${far.name}`)
+    .replace(/\{farRel\}/g, far.rel)
+    .replace(/\{near\}/g, `my ${near.rel} ${near.name}`)
+    .replace(/\{asked\}/g, asked ?? '')
+    .replace(/\{friend\}/g, fixed(p.vocab.friends, 'friend'))
+    .replace(/\{day\}/g, fixed(DAYS, 'day'))
+    .replace(/\{hobby\}/g, () => pick(r, p.vocab.hobbies))
+    .replace(/\{place\}/g, () => pick(r, p.vocab.places))
+    .replace(/\{breakfast\}/g, () => pick(r, p.vocab.breakfast))
+    .replace(/\{lunch\}/g, () => pick(r, p.vocab.lunch))
+    .replace(/\{dinner\}/g, () => pick(r, p.vocab.dinner))
+    .replace(/\{show\}/g, () => pick(r, p.vocab.shows));
   return out.charAt(0).toUpperCase() + out.slice(1);
 }
 
@@ -547,11 +680,43 @@ function answer(r: Rng, p: PersonProfile, topic: Topic, used: Set<string>, e: Ef
   return parts.join(' ');
 }
 
+function demoAnswer(r: Rng, p: PersonProfile, topic: Topic, used: Set<string>, e: Effects, cold: boolean, asked?: string): string {
+  const target = int(r, 20, 30);
+  const parts: string[] = [];
+  if (cold && topic === 'feeling') parts.push(...COLD);
+  else {
+    const lead = pick(r, DEMO[topic].leads);
+    used.add(lead);
+    parts.push(fillDemo(r, lead, p, asked));
+  }
+  while (wordCount(parts.join(' ')) < target) {
+    const x = r();
+    if (x < e.offTopicShare) {
+      const fresh = OFF_TOPIC.filter((s) => !used.has(s));
+      const s = pick(r, fresh.length ? fresh : OFF_TOPIC);
+      used.add(s);
+      parts.push(s);
+    } else if (x < e.offTopicShare + e.genericShare) {
+      parts.push(pick(r, GENERIC));
+    } else {
+      const pool = DEMO[topic].more.filter((s) => !used.has(s));
+      if (!pool.length) break;
+      const t = pick(r, pool);
+      used.add(t);
+      parts.push(fillDemo(r, t, p, asked));
+    }
+  }
+  return parts.join(' ');
+}
+
 export function callId(personId: string, day: number): string {
   return `${personId}-d${String(day).padStart(2, '0')}`;
 }
 
-export function buildCall(seed: number, p: PersonProfile, day: number): ScriptedCall {
+/** `eval`: the R3 evaluation's dialogue. `demo`: answers that follow the question, for the hosted demo. */
+export type DialogueStyle = 'eval' | 'demo';
+
+export function buildCall(seed: number, p: PersonProfile, day: number, style: DialogueStyle = 'eval'): ScriptedCall {
   const r = rng(hashSeed(seed, p.id, day));
   const strength = p.change === 'none' ? 0 : changeStrength(day);
   const cold = p.badDay === day;
@@ -561,11 +726,15 @@ export function buildCall(seed: number, p: PersonProfile, day: number): Scripted
   const callGap = Math.exp(0.1 * gaussian(r));
 
   const turns: ScriptedTurn[] = [];
+  // Demo acknowledgements take turns, so one call does not repeat the same phrase.
+  const ackStart = style === 'demo' ? int(r, 0, DEMO_ACKS.length - 1) : 0;
   topics.forEach((topic, i) => {
-    const q = fill(r, pick(r, QUESTIONS[topic]), p);
-    const agent = i === 0 ? `Good morning ${p.name}, this is Hachi calling for our daily chat. ${q}` : `${pick(r, ACKS)} ${q}`;
+    const asked = style === 'demo' && topic === 'hobby' ? pick(r, p.vocab.hobbies) : undefined;
+    const q = style === 'demo' ? fillDemo(r, pick(r, DEMO_QUESTIONS[topic]), p, asked) : fill(r, pick(r, QUESTIONS[topic]), p);
+    const ack = () => (style === 'demo' ? DEMO_ACKS[(ackStart + i) % DEMO_ACKS.length] : pick(r, ACKS));
+    const agent = i === 0 ? `Good morning ${p.name}, this is Hachi calling for our daily chat. ${q}` : `${ack()} ${q}`;
     turns.push({ speaker: 'agent', text: agent, spoken: agent, gapBeforeMs: i === 0 ? 500 : int(r, 600, 1000) });
-    const text = answer(r, p, topic, used, e, cold);
+    const text = style === 'demo' ? demoAnswer(r, p, topic, used, e, cold, asked) : answer(r, p, topic, used, e, cold);
     const gap = Math.round(Math.min(9000, Math.max(600, p.gapMs * callGap * e.gapFactor * Math.exp(0.22 * gaussian(r)))));
     turns.push({ speaker: 'resident', text, spoken: text, gapBeforeMs: gap });
   });
@@ -605,10 +774,10 @@ export function buildCall(seed: number, p: PersonProfile, day: number): Scripted
   return { id: callId(p.id, day), personId: p.id, day, startedAt, strength, ...(cold ? { condition: 'cold' as const } : {}), turns, disfluencies };
 }
 
-export function generateScenario(seed: number, opts: { people?: number; calls?: number } = {}): Scenario {
+export function generateScenario(seed: number, opts: { people?: number; calls?: number; style?: DialogueStyle } = {}): Scenario {
   const people = PEOPLE.slice(0, opts.people ?? PEOPLE.length).map((profile) => ({
     profile,
-    calls: CALL_DAYS.slice(0, opts.calls ?? CALL_DAYS.length).map((day) => buildCall(seed, profile, day)),
+    calls: CALL_DAYS.slice(0, opts.calls ?? CALL_DAYS.length).map((day) => buildCall(seed, profile, day, opts.style)),
   }));
   return { seed, serviceStartedAt: SERVICE_STARTED_AT, people };
 }

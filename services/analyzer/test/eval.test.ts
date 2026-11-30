@@ -46,6 +46,47 @@ describe('synthetic scenario', () => {
     }
   });
 
+  it('keeps the evaluation dialogue by default and the speech behaviour in the demo style', () => {
+    expect(generateScenario(11, { style: 'eval' })).toEqual(generateScenario(11));
+    const evaluation = generateScenario(2026);
+    const demo = generateScenario(2026, { style: 'demo' });
+    expect(demo).toEqual(generateScenario(2026, { style: 'demo' }));
+    const gaps = (s: typeof demo, id: string, days: number[]) => {
+      const calls = s.people.find((p) => p.profile.id === id)!.calls.filter((c) => days.includes(c.day));
+      const all = calls.flatMap((c) => c.turns.filter((t) => t.speaker === 'resident').map((t) => t.gapBeforeMs));
+      return all.reduce((a, b) => a + b, 0) / all.length;
+    };
+    const repairs = (s: typeof demo, id: string, days: number[]) =>
+      s.people.find((p) => p.profile.id === id)!.calls.filter((c) => days.includes(c.day)).reduce((n, c) => n + c.disfluencies.length, 0) / days.length;
+    for (const s of [evaluation, demo]) {
+      expect(gaps(s, 'syn-c1', RECENT_CALL_DAYS) / gaps(s, 'syn-c1', BASELINE_CALL_DAYS)).toBeGreaterThan(1.5);
+      expect(repairs(s, 'syn-c2', RECENT_CALL_DAYS) / repairs(s, 'syn-c2', BASELINE_CALL_DAYS)).toBeGreaterThan(2);
+    }
+    for (const p of demo.people) {
+      for (const c of p.calls) {
+        expect(c.turns.map((t) => t.speaker)).toEqual(evaluation.people.find((e) => e.profile.id === p.profile.id)!.calls[0]!.turns.map((t) => t.speaker));
+        expect(c.turns.filter((t) => t.speaker === 'resident').every((t) => tokenize(t.text).length >= 15)).toBe(true);
+      }
+    }
+  });
+
+  it('answers the question in the demo style', () => {
+    const demo = generateScenario(2026, { style: 'demo' });
+    const cardDays = new Set<string>();
+    for (const p of demo.people) {
+      for (const c of p.calls) {
+        c.turns.forEach((t, i) => {
+          const asked = t.speaker === 'agent' && /time for (.+) lately\?$/.exec(t.text)?.[1];
+          if (asked && !p.profile.change.match(/vocabulary|drift|mild/)) expect(c.turns[i + 1]!.text).toContain(asked);
+        });
+        const cards = c.turns.map((t) => / play cards together on (\w+) afternoons/.exec(t.text)?.[1]).find(Boolean);
+        if (cards && p.profile.id === 'syn-c1') cardDays.add(cards);
+        expect(c.turns.map((t) => t.text).join(' ')).not.toMatch(/have not heard from|do some the /);
+      }
+    }
+    expect(cardDays.size).toBeLessThanOrEqual(1);
+  });
+
   it('limits people and calls for a smoke run', () => {
     const s = generateScenario(1, { people: 2, calls: 3 });
     expect(s.people.map((p) => p.calls.length)).toEqual([3, 3]);
