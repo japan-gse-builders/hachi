@@ -17,16 +17,19 @@ export const LIFE_DOMAINS: { key: LifeDomain; label: string }[] = [
  */
 export type CellState = DomainState | 'nodata' | 'notes' | 'missed' | 'nocall' | 'notyet' | 'notshared';
 
-/** Colour is never the only signal: every state has a symbol and a word. `sev` picks the colour. */
+/**
+ * Colour is never the only signal: every state has a symbol and a word. `sev` picks the colour, and
+ * a state with a staff indicator uses that indicator's symbol (`SEVERITY`), so `?` is always ours.
+ */
 export const STATES: Record<CellState, { symbol: string; word: string; tone: string; sev: Severity }> = {
   good: { symbol: '✓', word: 'Good', tone: 'good', sev: 'good' },
   mixed: { symbol: '~', word: 'Some concern', tone: 'mixed', sev: 'soon' },
   concern: { symbol: '!', word: 'Worth a call', tone: 'concern', sev: 'today' },
-  unmentioned: { symbol: '?', word: 'Not talked about', tone: 'quiet', sev: 'none' },
-  nodata: { symbol: '?', word: 'No details', tone: 'quiet', sev: 'none' },
-  notes: { symbol: '…', word: 'Notes not ready', tone: 'notes', sev: 'system' },
+  unmentioned: { symbol: '–', word: 'Not talked about', tone: 'quiet', sev: 'none' },
+  nodata: { symbol: '–', word: 'No details', tone: 'quiet', sev: 'none' },
+  notes: { symbol: '?', word: 'Notes not ready', tone: 'notes', sev: 'system' },
   missed: { symbol: '×', word: "Didn't get through", tone: 'missed', sev: 'none' },
-  nocall: { symbol: '–', word: 'No call', tone: 'nocall', sev: 'none' },
+  nocall: { symbol: '·', word: 'No call', tone: 'nocall', sev: 'none' },
   notyet: { symbol: '○', word: 'Not called yet', tone: 'notyet', sev: 'none' },
   notshared: { symbol: '–', word: 'Not shared', tone: 'quiet', sev: 'none' },
 };
