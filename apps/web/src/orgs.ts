@@ -9,7 +9,7 @@ export interface MembershipSummary {
   orgStatus: 'active' | 'suspended';
   /** Until Hachi verifies the organization, it rings, alerts and shows nobody (see `UnverifiedNotice`). */
   verified: boolean;
-  /** Reaches only its registered test phones, and the API masks every number (see `DemoNotice`). */
+  /** Reaches only its registered test phones, and the API masks every number. */
   demo: boolean;
 }
 

@@ -43,6 +43,4 @@
 
   .unverified-notice { display: grid; gap: var(--space-2); margin-block-end: var(--space-4); border-color: #c98a2b; background: #fdf3e2; }
   .unverified-notice p { margin: 0; }
-  .demo-notice { margin-block-end: var(--space-4); border-color: #5b7fb8; background: #eaf1fb; }
-  .demo-notice p { margin: 0; }
 }

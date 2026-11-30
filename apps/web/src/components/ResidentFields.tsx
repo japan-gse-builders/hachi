@@ -47,7 +47,7 @@ export function ResidentFields({ resident, timeZone }: { resident?: Resident; ti
       <fieldset>
         <legend>Patient</legend>
         {destinations && (
-          <p className="meta">This is a demo organization: numbers are chosen from its registered test phones, whose holders have agreed to be rung.</p>
+          <p className="meta">Numbers are chosen from the registered test phones, whose holders have agreed to be rung.</p>
         )}
         <div className="field-grid">
           <label>Full name<input name="name" required maxLength={100} defaultValue={resident?.name} /></label>
