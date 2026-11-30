@@ -1,6 +1,7 @@
 /**
  * Registers SYNTHETIC demo residents built from the R3 evaluation scenario, so the staff queue
- * shows real R3 cases with playable evidence. Each call is uploaded to the recordings bucket and
+ * shows real R3 cases with playable evidence. The people, pauses and disfluencies are the
+ * evaluation's; the dialogue uses the scenario's `demo` style, whose answers follow the questions. Each call is uploaded to the recordings bucket and
  * analysed in date order by the production worker (`analyzeCall`), exactly as live calls are.
  * Dates are shifted so the last call is today. Residents are paused (no calls are placed) and have
  * no contact details, so nobody is called or notified. Everything is marked `synthetic: true`.
@@ -138,7 +139,7 @@ const deps: WorkerDeps = {
 };
 
 const wanted = args.people.split(',').map((s) => s.trim());
-const scenario = generateScenario(seed);
+const scenario = generateScenario(seed, { style: 'demo' });
 const people = scenario.people.filter((p) => wanted.includes(p.profile.id));
 if (people.length !== wanted.length) throw new Error(`Unknown people in --people; known: ${scenario.people.map((p) => p.profile.id).join(', ')}`);
 const unnamed = wanted.filter((id) => !demoNames.residents[id]);
