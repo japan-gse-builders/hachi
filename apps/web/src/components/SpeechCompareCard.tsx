@@ -117,7 +117,7 @@ export function SpeechCompareCard({ residentId, comparison, name = 'them' }: { r
       {error && <p className="error" role="alert">{error}</p>}
       {comparison.questions.length > 0 && (
         <p className="meta">
-          “Usual” answers come from {name}’s first weeks, which their usual range is measured from. When those recordings are gone, the answer comes from the latest call before the recent ones, marked “Earlier”. Each answer plays from just before {name} starts to answer, and stops when the answer ends.
+          “Usual” answers come from {name}’s first weeks, which their usual range is measured from. When those recordings are gone, the answer comes from the latest call before the recent ones, marked “Earlier”. Each answer plays from the last moment of Hachi’s question, so the pause before {name} answers can be heard (after a pause of more than 8 seconds, from just before the answer), and stops when the answer ends.
         </p>
       )}
       <audio ref={audio} preload="none" aria-label="Answer recording" onEnded={() => setPlaying(null)}>
@@ -150,6 +150,13 @@ function AnswerSide({
       <p>
         <strong>{answer.answer}</strong>
       </p>
+      {answer.responseMs !== undefined && (
+        <p className="meta">
+          {answer.responseMs === null
+            ? 'Started answering before the question ended'
+            : `Started answering ${shortValue('responseLatencyMs', answer.responseMs)} after the question`}
+        </p>
+      )}
       <blockquote className="quote">
         <p className="line-clamp">“{answer.quote}”</p>
       </blockquote>

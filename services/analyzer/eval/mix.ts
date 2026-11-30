@@ -8,11 +8,16 @@ import { gaussian, rng } from './scenario.js';
 export interface Clip {
   speaker: 'resident' | 'agent';
   pcm: Int16Array;
-  /** Silence after the previous clip ends. */
+  /** Silence after the previous clip ends; negative to start over its end. */
   gapBeforeMs: number;
   /** Transcript text for this clip. */
   text: string;
+  /** Talks over the previous clip and cuts it off, as Hachi stops when the resident barges in. */
+  interrupts?: boolean;
 }
+
+/** How long Hachi keeps talking after the resident starts over it. */
+export const BARGE_IN_STOP_MS = 400;
 
 export interface MixOptions {
   sampleRate: number;
@@ -71,9 +76,14 @@ export function mixCall(clips: Clip[], opts: MixOptions): MixedCall {
   const placed: { clip: Clip; start: number }[] = [];
   let cursor = 0;
   for (const clip of clips) {
-    const start = cursor + toSamples(clip.gapBeforeMs);
+    const prev = placed.at(-1);
+    const start = Math.max(prev?.start ?? 0, cursor + toSamples(clip.gapBeforeMs));
+    if (clip.interrupts && prev && prev.clip.speaker !== clip.speaker) {
+      const keep = start - prev.start + toSamples(BARGE_IN_STOP_MS);
+      if (keep < prev.clip.pcm.length) prev.clip = { ...prev.clip, pcm: prev.clip.pcm.subarray(0, keep) };
+    }
     placed.push({ clip, start });
-    cursor = start + clip.pcm.length;
+    cursor = Math.max(prev ? prev.start + prev.clip.pcm.length : 0, start + clip.pcm.length);
   }
   const total = cursor + toSamples(tailMs);
   const left = new Int16Array(total);

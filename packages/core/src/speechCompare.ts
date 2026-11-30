@@ -1,7 +1,7 @@
 import type { Detection } from './types.js';
 import type { FeatureChange, Turn } from './r3.js';
 import { screenItem } from './screening.js';
-import { responseGaps, speechSegments, type PcmAudio, type ResponseGap, type Segment } from './voice.js';
+import { AGENT_TURN_GAP_MS, ECHO_GUARD_MS, mergeSegments, speechSegments, type PcmAudio, type Segment } from './voice.js';
 
 /**
  * F02: the resident's answer to one set question, located in the call recording so staff can hear
@@ -16,6 +16,11 @@ export interface AnswerClip {
   endMs: number;
   /** The resident's words for the answer, as transcribed. */
   quote: string;
+  /**
+   * How long they took to start answering once Hachi stopped; null when they started before Hachi
+   * had finished. Clips cut before this was measured do not have it.
+   */
+  responseMs?: number | null;
 }
 
 /** An answer grounded in the transcript: `turn` is the resident turn it came from. */
@@ -29,60 +34,198 @@ export interface GroundedAnswer {
 export const CLIP_MAX_MS = 12_000;
 /** A pause this short inside one answer does not end the clip. */
 const CLIP_PAUSE_MS = 1_500;
-/** A moment of the question before the answer, so the answer does not start out of nowhere. */
+/** A moment before the answer, so it does not start out of nowhere. */
 const LEAD_IN_MS = 1_000;
+/** The end of Hachi's question played before the pause, so staff hear how long the answer took. */
+const QUESTION_TAIL_MS = 1_000;
+/** A pause longer than this is not played in full; the clip starts just before the answer instead. */
+const MAX_PLAYED_PAUSE_MS = 8_000;
 /**
- * Transcript times lag the recording by several seconds, so the answer is looked for in a window
- * around the time the transcript gives it: up to `ALIGN_EARLIER_MS` before it, and `ALIGN_LATER_MS` after.
+ * Speech that starts while Hachi is talking is surely a reply when it goes on this long after Hachi
+ * stops: echo of Hachi's own voice, or a "mm" under it, stops with Hachi.
  */
-const ALIGN_EARLIER_MS = 12_000;
+const BARGE_IN_OUTLASTS_MS = 300;
+/**
+ * The live transcript stamps a resident turn when its text arrives, which is when they have finished
+ * and Hachi starts to reply: well after they started, for a long answer. So a reply is matched to
+ * speech that ends up to `ALIGN_AFTER_END_MS` before the time the transcript gives it, and starts no
+ * more than `ALIGN_LATER_MS` after. Hachi's turns bound it more tightly than this.
+ */
+const ALIGN_AFTER_END_MS = 12_000;
 const ALIGN_LATER_MS = 3_000;
+/** Speech found after the transcript time is less likely to be the reply than speech before it. */
+const LATE_MATCH_COST = 4;
+/** Hachi's turns are stamped as they are generated, which is when they are heard. */
+const AGENT_ALIGN_MS = 2_000;
+/** Taking speech that barely outlasts Hachi as the reply costs as much as being this far off. */
+const UNSURE_REPLY_COST = 20_000;
+/** Sound on its own shorter than this is more likely a click or a breath than a reply. */
+const MIN_REPLY_MS = 300;
+/** A moment of Hachi's voice shorter than this may be Hachi starting to speak and stopping. */
+const FALSE_START_MS = 1_000;
+
+/** Where one of the resident's replies starts in the recording. */
+interface ReplyStart {
+  startMs: number;
+  /** When Hachi's turn before it ended. */
+  agentEndMs: number | null;
+  /** Null when the reply started before Hachi stopped. */
+  responseMs: number | null;
+  /** Where the reply stops: at the next long pause, or when Hachi speaks again. */
+  endMs: number;
+  /** It may be echo or a click rather than a reply: see `replyStarts`. */
+  unsure: boolean;
+}
 
 /**
- * Finds each grounded answer in the resident's channel of the recording. The answer is the first
- * resident speech after Hachi finishes a turn (the same pairing response time is measured from),
- * chosen as the nearest such point to where the transcript places it. An answer that cannot be
- * found in the recording gets no clip, rather than a guessed one.
+ * Finds each grounded answer in the resident's channel of the recording. The live transcript and the
+ * recording have the same turns in the same order, so the two are matched in order: Hachi's turns,
+ * which the transcript times about when they are heard, pin down which reply is which, and the
+ * resident's, which it times seconds late, only have to fall between them. Each reply in the
+ * recording is used at most once. A reply that starts over the end of Hachi's question counts. An
+ * answer that cannot be matched gets no clip, rather than a guessed one.
  */
 export function answerClips(audio: PcmAudio, transcript: Turn[], answers: readonly GroundedAnswer[]): AnswerClip[] {
   const [resident, agent] = audio.channels;
   if (!resident || !agent || answers.length === 0) return [];
   const residentSpeech = speechSegments(resident, audio.sampleRate);
-  const agentSpeech = speechSegments(agent, audio.sampleRate);
-  const starts = responseGaps(residentSpeech, agentSpeech);
   const recordedMs = (resident.length / audio.sampleRate) * 1000;
+  const agentTurns = hachiTurns(mergeSegments(speechSegments(agent, audio.sampleRate), AGENT_TURN_GAP_MS), residentSpeech, transcript);
+  const matched = matchReplies(transcript, agentTurns, replyStarts(residentSpeech, agentTurns), recordedMs);
   const clips: AnswerClip[] = [];
   for (const a of answers) {
     const turn = transcript[a.turn];
-    if (turn?.speaker !== 'resident') continue;
-    // A turn past the end of the recording would otherwise be matched to speech near its end.
-    if (turn.startMs > recordedMs) continue;
-    const gap = nearestStart(starts, turn.startMs);
+    const reply = matched.get(a.turn);
     const answer = screenItem(a.itemId).options[a.option]?.label;
-    if (!gap || answer === undefined) continue;
+    if (turn?.speaker !== 'resident' || !reply || answer === undefined) continue;
+    const pauseIsPlayed = reply.agentEndMs !== null && reply.responseMs !== null && reply.responseMs <= MAX_PLAYED_PAUSE_MS;
     clips.push({
       itemId: a.itemId,
       answer,
-      startMs: Math.max(0, gap.residentStartMs - LEAD_IN_MS),
-      endMs: Math.min(speechRunEnd(residentSpeech, agentSpeech, gap.residentStartMs), gap.residentStartMs + CLIP_MAX_MS),
+      startMs: Math.max(0, pauseIsPlayed ? reply.agentEndMs! - QUESTION_TAIL_MS : reply.startMs - LEAD_IN_MS),
+      endMs: Math.min(reply.endMs, reply.startMs + CLIP_MAX_MS),
       quote: turn.text.slice(0, 200),
+      responseMs: reply.responseMs,
     });
   }
   return clips;
 }
 
-function nearestStart(gaps: ResponseGap[], transcriptMs: number): ResponseGap | undefined {
-  let best: ResponseGap | undefined;
-  let bestDistance = Number.POSITIVE_INFINITY;
-  for (const g of gaps) {
-    const d = g.residentStartMs - transcriptMs;
-    if (d < -ALIGN_EARLIER_MS || d > ALIGN_LATER_MS) continue;
-    if (Math.abs(d) < bestDistance) {
-      best = g;
-      bestDistance = Math.abs(d);
+/**
+ * Hachi's turns in the recording, less the false starts: a moment of Hachi's voice that the
+ * transcript has no turn for and that the resident talks over is Hachi starting to speak as they
+ * did, not a new question to answer.
+ */
+function hachiTurns(heard: Segment[], resident: Segment[], transcript: Turn[]): Segment[] {
+  const said = new Set(align(transcript.flatMap((t, i) => (t.speaker === 'agent' ? [i] : [])), heard, (ti, hj) => agentCost(transcript[ti]!, heard[hj]!)).values());
+  return heard.filter((a, j) => said.has(j) || a.endMs - a.startMs >= FALSE_START_MS || !resident.some((r) => r.startMs < a.endMs && r.endMs > a.startMs));
+}
+
+/**
+ * The start of each reply in the recording, at most one per turn of Hachi's: the first resident
+ * speech after Hachi starts the turn that is still going when Hachi stops. Speech under Hachi that
+ * stops before Hachi does is echo, or a "mm"; so is speech in the first moment after. Speech that
+ * barely outlasts Hachi, or a moment of sound on its own, is the reply only if nothing else is.
+ */
+function replyStarts(resident: Segment[], agentTurns: Segment[]): ReplyStart[] {
+  const starts: ReplyStart[] = [];
+  const first = resident[0];
+  if (first && (!agentTurns[0] || first.startMs < agentTurns[0].startMs)) {
+    starts.push({ startMs: first.startMs, agentEndMs: null, responseMs: null, endMs: speechRunEnd(resident, agentTurns, first.startMs), unsure: false });
+  }
+  for (const [k, a] of agentTurns.entries()) {
+    const nextMs = agentTurns[k + 1]?.startMs ?? Number.POSITIVE_INFINITY;
+    const at = (r: Segment, unsure: boolean): ReplyStart => ({
+      startMs: r.startMs,
+      agentEndMs: a.endMs,
+      responseMs: r.startMs >= a.endMs ? r.startMs - a.endMs : null,
+      endMs: speechRunEnd(resident, agentTurns, r.startMs),
+      unsure,
+    });
+    let found: ReplyStart | undefined;
+    let fallback: ReplyStart | undefined;
+    for (const [i, r] of resident.entries()) {
+      if (r.startMs < a.startMs) continue;
+      if (r.startMs >= nextMs) break;
+      if (r.endMs <= a.endMs) continue;
+      const clear = r.startMs >= a.endMs + ECHO_GUARD_MS || r.endMs >= a.endMs + BARGE_IN_OUTLASTS_MS;
+      const alone = r.endMs - r.startMs < MIN_REPLY_MS && !(resident[i + 1] && resident[i + 1]!.startMs - r.endMs <= CLIP_PAUSE_MS);
+      if (clear && !alone) {
+        found = at(r, false);
+        break;
+      }
+      fallback ??= at(r, true);
+    }
+    const reply = found ?? fallback;
+    if (reply) starts.push(reply);
+  }
+  return starts;
+}
+
+function agentCost(t: Turn, heard: Segment): number | null {
+  const d = Math.abs(t.startMs - heard.startMs);
+  return d <= AGENT_ALIGN_MS ? d : null;
+}
+
+/** Matches the transcript's turns to turns in the recording, both in order, as many as fit inside the alignment windows. */
+function matchReplies(transcript: Turn[], agentTurns: Segment[], starts: ReplyStart[], recordedMs: number): Map<number, ReplyStart> {
+  // A turn past the end of the recording would otherwise be matched to speech near its end.
+  const turns = transcript.flatMap((t, i) => (t.startMs <= recordedMs ? [i] : []));
+  const heard = [
+    ...agentTurns.map((a) => ({ segment: a, reply: null })),
+    ...starts.map((s) => ({ segment: { startMs: s.startMs, endMs: s.startMs }, reply: s })),
+  ].sort((a, b) => a.segment.startMs - b.segment.startMs || (a.reply ? 1 : -1));
+  const pairs = align(turns, heard, (ti, hj) => {
+    const t = transcript[ti]!;
+    const { segment, reply } = heard[hj]!;
+    if (t.speaker === 'agent') return reply ? null : agentCost(t, segment);
+    if (!reply) return null;
+    const d = t.startMs - reply.startMs;
+    if (t.startMs - reply.endMs > ALIGN_AFTER_END_MS || d < -ALIGN_LATER_MS) return null;
+    return (d >= 0 ? d : -d * LATE_MATCH_COST) + (reply.unsure ? UNSURE_REPLY_COST : 0);
+  });
+  const out = new Map<number, ReplyStart>();
+  for (const [ti, hj] of pairs) {
+    const reply = heard[hj]!.reply;
+    if (reply) out.set(ti, reply);
+  }
+  return out;
+}
+
+/**
+ * Pairs transcript turns with turns heard in the recording, keeping both in order: as many pairs as
+ * `cost` allows, then the least total cost. Returns transcript index to heard index.
+ */
+function align(turns: number[], heard: readonly unknown[], cost: (turn: number, heard: number) => number | null): Map<number, number> {
+  const n = turns.length;
+  const m = heard.length;
+  type Score = { matches: number; cost: number };
+  const better = (a: Score, b: Score) => a.matches > b.matches || (a.matches === b.matches && a.cost < b.cost);
+  const best: Score[][] = Array.from({ length: n + 1 }, () => Array.from({ length: m + 1 }, () => ({ matches: 0, cost: 0 })));
+  const pairCost = (i: number, j: number) => cost(turns[i - 1]!, j - 1);
+  for (let i = 1; i <= n; i++) {
+    for (let j = 1; j <= m; j++) {
+      let pick = better(best[i - 1]![j]!, best[i]![j - 1]!) ? best[i - 1]![j]! : best[i]![j - 1]!;
+      const c = pairCost(i, j);
+      if (c !== null) {
+        const via = { matches: best[i - 1]![j - 1]!.matches + 1, cost: best[i - 1]![j - 1]!.cost + c };
+        if (better(via, pick)) pick = via;
+      }
+      best[i]![j] = pick;
     }
   }
-  return best;
+  const out = new Map<number, number>();
+  for (let i = n, j = m; i > 0 && j > 0; ) {
+    const here = best[i]![j]!;
+    const c = pairCost(i, j);
+    if (c !== null && here.matches === best[i - 1]![j - 1]!.matches + 1 && here.cost === best[i - 1]![j - 1]!.cost + c) {
+      out.set(turns[i - 1]!, j - 1);
+      i--;
+      j--;
+    } else if (here.matches === best[i - 1]![j]!.matches && here.cost === best[i - 1]![j]!.cost) i--;
+    else j--;
+  }
+  return out;
 }
 
 /** Where the resident's answer that starts at `fromMs` stops: at the next long pause, or when Hachi speaks again. */
@@ -126,6 +269,8 @@ export interface ComparedAnswer {
   quote: string;
   startMs: number;
   endMs: number;
+  /** As in `AnswerClip`: absent for a clip cut before it was measured. */
+  responseMs?: number | null;
 }
 
 /** One screening question, answered in an earlier, usual call and in one of the recent calls. */
@@ -230,7 +375,15 @@ export function compareSpeech(
 }
 
 function compared(call: ComparableCall, clip: AnswerClip): ComparedAnswer {
-  return { callId: call.callId, at: call.at, answer: clip.answer, quote: clip.quote, startMs: clip.startMs, endMs: clip.endMs };
+  return {
+    callId: call.callId,
+    at: call.at,
+    answer: clip.answer,
+    quote: clip.quote,
+    startMs: clip.startMs,
+    endMs: clip.endMs,
+    ...(clip.responseMs !== undefined ? { responseMs: clip.responseMs } : {}),
+  };
 }
 
 /** The question in the words the resident heard, so staff can read it as they heard it. */

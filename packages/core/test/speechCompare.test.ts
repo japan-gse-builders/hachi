@@ -42,9 +42,9 @@ describe('answerClips (F02)', () => {
   const transcript: Turn[] = [turn('agent', 0, 2000, 'How often do you feel left out?'), turn('resident', 5500, 8000)];
   const answer = [{ itemId: 'uls3.left_out', option: 2, turn: 1 }];
 
-  it('finds the answer in the recording despite the transcript lag, with a moment of the question before it', () => {
+  it('finds the answer despite the transcript lag, from the end of the question so the pause can be heard', () => {
     const clips = answerClips(audio([{ startMs: 2500, endMs: 4000 }], question), transcript, answer);
-    expect(clips).toEqual([{ itemId: 'uls3.left_out', answer: 'Often', startMs: 1500, endMs: 4000, quote: 'Often I suppose.' }]);
+    expect(clips).toEqual([{ itemId: 'uls3.left_out', answer: 'Often', startMs: 1000, endMs: 4000, quote: 'Often I suppose.', responseMs: 500 }]);
   });
 
   it('keeps a short pause inside one answer, and stops where Hachi speaks again', () => {
@@ -54,7 +54,59 @@ describe('answerClips (F02)', () => {
     ];
     const agentAgain = [...question, { startMs: 6000, endMs: 7000 }];
     expect(answerClips(audio(resident, agentAgain), transcript, answer)[0]).toMatchObject({ endMs: 5000 });
-    expect(answerClips(audio(resident, [...question, { startMs: 4800, endMs: 5200 }]), transcript, answer)[0]).toMatchObject({ endMs: 4800 });
+    const overlapped = [...transcript, turn('agent', 4800, 6000, 'Thank you.')];
+    expect(answerClips(audio(resident, [...question, { startMs: 4800, endMs: 6000 }]), overlapped, answer)[0]).toMatchObject({ endMs: 4800 });
+  });
+
+  it('finds a long answer, which the transcript stamps only once it is over', () => {
+    const resident = [
+      { startMs: 2500, endMs: 9000 },
+      { startMs: 10_000, endMs: 18_000 },
+    ];
+    const late: Turn[] = [turn('agent', 0, 2000), turn('resident', 19_000, 19_000), turn('agent', 19_000, 21_000)];
+    const clip = answerClips(audio(resident, [...question, { startMs: 19_000, endMs: 21_000 }]), late, answer)[0];
+    expect(clip).toMatchObject({ startMs: 1000, endMs: 2500 + CLIP_MAX_MS, responseMs: 500 });
+  });
+
+  it('counts an answer that starts over the end of the question, with no response time', () => {
+    const clip = answerClips(audio([{ startMs: 1600, endMs: 3500 }], question), transcript, answer)[0];
+    expect(clip).toMatchObject({ startMs: 600, endMs: 3500, responseMs: null });
+  });
+
+  it('takes a short reply that barely outlasts the question when there is nothing else', () => {
+    const clip = answerClips(audio([{ startMs: 1800, endMs: 2100 }], question), transcript, answer)[0];
+    expect(clip).toMatchObject({ startMs: 800, responseMs: null });
+  });
+
+  it('ignores echo under the question and a click before the answer', () => {
+    const resident = [
+      { startMs: 800, endMs: 1100 },
+      { startMs: 2300, endMs: 2450 },
+      { startMs: 5000, endMs: 6500 },
+    ];
+    const late: Turn[] = [turn('agent', 0, 2000), turn('resident', 7500, 7500)];
+    expect(answerClips(audio(resident, question), late, answer)[0]).toMatchObject({ startMs: 1000, endMs: 6500, responseMs: 3000 });
+  });
+
+  it('measures the pause from the question when Hachi starts to speak again as the resident does', () => {
+    const agent = [...question, { startMs: 5000, endMs: 5300 }];
+    const late: Turn[] = [turn('agent', 0, 2000), turn('resident', 8000, 8000)];
+    expect(answerClips(audio([{ startMs: 5100, endMs: 7000 }], agent), late, answer)[0]).toMatchObject({ startMs: 1000, responseMs: 3100 });
+  });
+
+  it('starts just before the answer when the pause is too long to play', () => {
+    const late: Turn[] = [turn('agent', 0, 2000), turn('resident', 13_000, 13_000)];
+    expect(answerClips(audio([{ startMs: 11_000, endMs: 12_000 }], question), late, answer)[0]).toMatchObject({ startMs: 10_000, responseMs: 9000 });
+  });
+
+  it('uses each reply in the recording for one answer only', () => {
+    const agent = [...question, { startMs: 6000, endMs: 8000 }];
+    const two: Turn[] = [turn('agent', 0, 2000), turn('resident', 4500, 4500), turn('agent', 6000, 8000), turn('resident', 9000, 9000)];
+    const clips = answerClips(audio([{ startMs: 2500, endMs: 4000 }], agent), two, [
+      { itemId: 'uls3.left_out', option: 2, turn: 1 },
+      { itemId: 'kcl.shopping', option: 0, turn: 3 },
+    ]);
+    expect(clips.map((c) => [c.itemId, c.startMs])).toEqual([['uls3.left_out', 1000]]);
   });
 
   it('caps a long answer at the clip length', () => {

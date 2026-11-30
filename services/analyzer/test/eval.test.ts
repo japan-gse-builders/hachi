@@ -1,4 +1,4 @@
-import { measureVoiceTiming, parseWav, tokenize } from '@hachi/core';
+import { itemsForCall, measureVoiceTiming, parseWav, SCREEN_ITEMS, tokenize, type Turn } from '@hachi/core';
 import { describe, expect, it } from 'vitest';
 import { pearson, renderReport, summarise, type CallResult, type PersonInfo } from '../eval/metrics.js';
 import { mixCall, stereoWav, trimSilence, type Clip } from '../eval/mix.js';
@@ -14,6 +14,8 @@ import {
   rng,
   SERVICE_STARTED_AT,
 } from '../eval/scenario.js';
+import { asLiveTranscript } from '../eval/live-transcript.js';
+import { askItem, checkAnswers, describeCheck, REPLIES, withSetQuestions, type AskedItem } from '../eval/set-questions.js';
 
 const RATE = 8000;
 
@@ -109,6 +111,151 @@ describe('synthetic scenario', () => {
   });
 });
 
+describe('demo set questions', () => {
+  const people = generateScenario(2026).people;
+  const edith = people.find((p) => p.profile.id === 'syn-c1')!;
+  const walter = people.find((p) => p.profile.id === 'syn-c2')!;
+  const byId = (id: string) => SCREEN_ITEMS.find((i) => i.id === id)!;
+  const allAsked = people.flatMap((person) =>
+    person.calls.map((c) => {
+      const date = new Date(Date.parse('2026-06-01') + c.day * 86_400_000).toISOString().slice(0, 10);
+      return { person, ...withSetQuestions(2026, c, person.profile, itemsForCall('2026-06-01', date)) };
+    }),
+  );
+
+  it('has a reply for every set question, on one of its own answers', () => {
+    expect(Object.keys(REPLIES).sort()).toEqual(SCREEN_ITEMS.map((i) => i.id).sort());
+    for (const item of SCREEN_ITEMS) {
+      const reply = REPLIES[item.id]!;
+      expect(item.options[reply.option]).toBeDefined();
+      if (reply.alt) expect(reply.alt.option).not.toBe(reply.option);
+      if (reply.alt) expect(item.options[reply.alt.option]).toBeDefined();
+    }
+  });
+
+  it('asks the item in its own words and reads out its answers', () => {
+    expect(askItem(byId('kcl.date'))).toBe('Are there times when you do not know what today’s date is? Yes or no?');
+    expect(askItem(byId('uls3.left_out'))).toBe('How often do you feel left out? Would you say Hardly ever or never, some of the time, or often?');
+    expect(askItem(byId('phq2.down'))).toBe(
+      'Over the last two weeks, how often have you been bothered by feeling down, depressed, or hopeless? Would you say Not at all, several days, more than half the days, or nearly every day?',
+    );
+  });
+
+  it('puts the questions before the goodbye and points at the reply that answers each', () => {
+    const scripted = edith.calls.find((c) => c.day === 32)!;
+    const items = itemsForCall('2026-06-01', '2026-07-03');
+    const { call, asked } = withSetQuestions(2026, scripted, edith.profile, items);
+    expect(call.turns.slice(0, scripted.turns.length - 1)).toEqual(scripted.turns.slice(0, -1));
+    expect(call.turns.at(-1)).toEqual(scripted.turns.at(-1));
+    expect(asked.map((a) => a.itemId)).toEqual(items.map((i) => i.id));
+    for (const a of asked) {
+      expect(call.turns[a.turn]!.speaker).toBe('resident');
+      expect(call.turns[a.turn - 1]!.text).toContain(askItem(byId(a.itemId)));
+    }
+    expect(withSetQuestions(2026, scripted, edith.profile, items)).toEqual({ call, asked });
+    expect(withSetQuestions(2026, scripted, edith.profile, [])).toEqual({ call: scripted, asked: [] });
+  });
+
+  it('words the same answer differently from call to call, short hedges aside', () => {
+    for (const { profile } of people) {
+      const replies = allAsked
+        .filter(({ person }) => person.profile.id === profile.id)
+        .flatMap(({ call, asked }) => asked.filter((a) => a.option !== null && a.kind !== 'hedged').map((a) => call.turns[a.turn]!.text));
+      expect(new Set(replies).size, profile.id).toBe(replies.length);
+    }
+  });
+
+  it('mixes in every kind of reply, declining only sensitive questions and barging in only on yes-or-no ones', () => {
+    const asked = allAsked.flatMap((x) => x.asked);
+    expect(new Set(asked.map((a) => a.kind))).toEqual(new Set(['plain', 'around', 'hedged', 'aside', 'pardon', 'unsettled', 'declined']));
+    for (const a of asked) {
+      if (a.kind === 'declined') expect(byId(a.itemId).sensitive).toBe(true);
+      expect(a.option === null).toBe(a.kind === 'unsettled' || a.kind === 'declined');
+      if (a.alt) expect(a.option).toBe(REPLIES[a.itemId]!.alt!.option);
+    }
+    const bargedIn = allAsked.flatMap(({ call, asked }) => asked.filter((a) => a.bargedIn).map((a) => ({ a, turn: call.turns[a.turn]! })));
+    expect(bargedIn.length).toBeGreaterThan(0);
+    for (const { a, turn } of bargedIn) {
+      expect(byId(a.itemId).options).toHaveLength(2);
+      expect(turn.interrupts).toBe(true);
+      expect(turn.gapBeforeMs).toBeLessThan(0);
+    }
+    expect(asked.some((a) => a.alt)).toBe(true);
+  });
+
+  it('answers after the person’s usual pause in that call', () => {
+    for (const { call, asked } of allAsked.filter(({ person }) => person.profile.id === 'syn-c1')) {
+      const own = call.turns.slice(0, -1 - asked.length * 2).filter((t) => t.speaker === 'resident').map((t) => t.gapBeforeMs).sort((a, b) => a - b);
+      const median = own[Math.floor(own.length / 2)]!;
+      for (const a of asked.filter((x) => !x.bargedIn)) {
+        expect(call.turns[a.turn]!.gapBeforeMs / median).toBeGreaterThan(0.9);
+        expect(call.turns[a.turn]!.gapBeforeMs / median).toBeLessThan(1.11);
+      }
+    }
+  });
+
+  it('adds self-repairs to replies only once a repair change has set in', () => {
+    const replies = (day: number) => {
+      const x = allAsked.find(({ person, call }) => person.profile.id === 'syn-c2' && call.day === day)!;
+      return x.asked.map((a) => x.call.turns[a.turn]!);
+    };
+    for (const t of replies(3)) expect(t.spoken).toBe(t.text);
+    for (const t of replies(32)) expect(t.spoken).not.toBe(t.text);
+    expect(walter.profile.change).toBe('repairs');
+  });
+
+  it('checks the review’s answers and the clips against where each reply really is', () => {
+    const asked = (kind: AskedItem['kind'], option: number | null): AskedItem => ({ itemId: 'kcl.date', kind, option, alt: false, bargedIn: false, turn: 1 });
+    const truth: Turn[] = [
+      { speaker: 'agent', text: 'q', startMs: 0, endMs: 4_000 },
+      { speaker: 'resident', text: 'a', startMs: 5_500, endMs: 8_000 },
+    ];
+    const answer = (option: number) => [{ date: '2026-07-03', itemId: 'kcl.date', option }];
+    const clip = (startMs: number) => [{ itemId: 'kcl.date', answer: 'No', startMs, endMs: startMs + 3_000, quote: 'a' }];
+    const outcome = (a: AskedItem, answers: ReturnType<typeof answer> | [], clips: ReturnType<typeof clip> | []) => checkAnswers([a], truth, answers, clips)[0]!;
+    expect(outcome(asked('plain', 1), answer(1), clip(4_500)).outcome).toBe('clip on the answer');
+    expect(outcome(asked('plain', 1), answer(1), clip(12_000))).toMatchObject({ outcome: 'clip elsewhere', offByMs: 6_500 });
+    expect(outcome(asked('plain', 1), answer(1), []).outcome).toBe('no clip');
+    expect(outcome(asked('plain', 1), answer(0), clip(4_500)).outcome).toBe('wrong answer');
+    expect(outcome(asked('plain', 1), [], []).outcome).toBe('not picked up');
+    expect(outcome(asked('unsettled', null), [], []).outcome).toBe('rightly left out');
+    expect(outcome(asked('declined', null), answer(1), []).outcome).toBe('recorded though unsettled');
+    expect(describeCheck({ asked: { ...asked('hedged', 1), bargedIn: true }, outcome: 'clip elsewhere', offByMs: -7_250 })).toBe(
+      'kcl.date [hedged, barged in]: clip elsewhere (-7.3 s from it)',
+    );
+  });
+});
+
+describe('live transcript timing', () => {
+  const mixedTurns: Turn[] = [
+    { speaker: 'agent', text: 'a', startMs: 500, endMs: 4_000 },
+    { speaker: 'resident', text: 'b', startMs: 5_500, endMs: 9_000 },
+    { speaker: 'agent', text: 'c', startMs: 9_800, endMs: 12_000 },
+    { speaker: 'resident', text: 'd', startMs: 13_000, endMs: 13_600 },
+  ];
+
+  it('stamps the resident’s turns as Hachi replies, keeps order, and is deterministic per call', () => {
+    const live = asLiveTranscript(mixedTurns, 2026, 'x-d01');
+    expect(asLiveTranscript(mixedTurns, 2026, 'x-d01')).toEqual(live);
+    expect(asLiveTranscript(mixedTurns, 2026, 'x-d02')).not.toEqual(live);
+    expect(asLiveTranscript(mixedTurns, 2026, 'x-d01', 'exact')).toEqual(mixedTurns);
+    live.forEach((t, i) => {
+      expect(t.text).toBe(mixedTurns[i]!.text);
+      expect(t.endMs).toBeGreaterThanOrEqual(t.startMs);
+      if (i) expect(t.startMs).toBeGreaterThanOrEqual(live[i - 1]!.startMs);
+      if (t.speaker === 'agent') expect(t.startMs - mixedTurns[i]!.startMs).toBeLessThanOrEqual(100);
+    });
+    expect(live[1]!.startMs).toBeGreaterThan(9_600);
+    expect(live[1]!.startMs).toBeLessThanOrEqual(9_800);
+    expect(live[3]!.startMs).toBeGreaterThanOrEqual(13_600 + 800);
+  });
+
+  it('keeps a stressed transcript in order', () => {
+    const stressed = asLiveTranscript(mixedTurns, 2026, 'x-d01', 'stressed');
+    stressed.forEach((t, i) => i && expect(t.startMs).toBeGreaterThanOrEqual(stressed[i - 1]!.startMs));
+  });
+});
+
 describe('call mixing', () => {
   it('trims leading and trailing silence', () => {
     const pcm = new Int16Array(RATE * 2);
@@ -143,6 +290,24 @@ describe('call mixing', () => {
     const timing = measureVoiceTiming(audio);
     expect(timing.gaps.map((g) => g.gapMs)).toEqual([1800, 2400]);
     expect(timing.responseLatencyMs).toBe(2100);
+  });
+
+  it('lets a reply barge in over the end of a question and cuts the question off', () => {
+    const clips: Clip[] = [
+      { speaker: 'agent', pcm: tone(3000), gapBeforeMs: 500, text: 'Do you go out? Yes or no?' },
+      { speaker: 'resident', pcm: tone(1000), gapBeforeMs: -800, text: 'Yes.', interrupts: true },
+      { speaker: 'agent', pcm: tone(1000), gapBeforeMs: 700, text: 'Lovely.' },
+    ];
+    const mixed = mixCall(clips, { sampleRate: RATE, noiseSeed: 3 });
+    expect(mixed.transcript.map((t) => [t.speaker, t.startMs, t.endMs])).toEqual([
+      ['agent', 500, 3100],
+      ['resident', 2700, 3700],
+      ['agent', 4400, 5400],
+    ]);
+    const audio = parseWav(mixed.wav);
+    expect(audio.channels[1]![Math.round(3.2 * RATE)]).toBe(0);
+    // Hachi's first turn ends under the reply, so it gives no response time.
+    expect(measureVoiceTiming(audio).gaps).toHaveLength(0);
   });
 
   it('can mix without noise and writes a valid stereo WAV', () => {
