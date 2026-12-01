@@ -40,11 +40,23 @@ export interface SpeechExample {
   startMs?: number;
 }
 
+export type RepairKind = Exclude<SpeechExampleKind, 'slow_response'>;
+
+/** A stop or restart heard in the recording, as it was said. */
+export interface HeardRepair {
+  kind: RepairKind;
+  quote: string;
+  /** Where the model heard it, from the start of the recording. */
+  startMs: number;
+}
+
 /** Response time and self-repairs measured from the recording rather than the live transcript. */
 export interface VoiceMeasures {
   responseLatencyMs: number | null;
   repairRate: number | null;
   examples: SpeechExample[];
+  /** Every stop and restart `repairRate` counts; absent when there was too little speech to listen to. */
+  repairs?: HeardRepair[];
 }
 
 /**

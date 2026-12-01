@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { apiBlob, ApiError } from '../api';
 import { useAuth } from '../auth';
-import { answerTimeChange, describeChange, formatDay, shortValue } from '../speech';
+import { answerRepairs, answerTimeChange, describeChange, formatDay, shortValue } from '../speech';
 import type { ComparedAnswer, SpeechComparison } from '../types';
 import { expiredMediaLabel } from './RecordingPlayer';
 
@@ -131,7 +131,7 @@ export function SpeechCompareCard({ residentId, comparison, name = 'them' }: { r
       {error && <p className="error" role="alert">{error}</p>}
       {comparison.questions.length > 0 && (
         <p className="meta">
-          “Usual” answers come from {name}’s first weeks, which their usual range is measured from. When those recordings are gone, the answer comes from the latest call before the recent ones, marked “Earlier”. Each answer plays from the last moment of Hachi’s question, so the pause before {name} answers can be heard (after a pause of more than 8 seconds, from just before the answer), and stops when the answer ends.
+          “Usual” answers come from {name}’s first weeks, which their usual range is measured from. When those recordings are gone, the answer comes from the latest call before the recent ones, marked “Earlier”. Each answer plays from the last moment of Hachi’s question, so the pause before {name} answers can be heard (after a pause of more than 8 seconds, from just before the answer), and stops when the answer ends. The stops and restarts listed are those heard in the recording of that answer; one answer is too short to say whether there are more than usual, so they are listed without a mark.
         </p>
       )}
       <audio ref={audio} preload="none" aria-label="Answer recording" onEnded={() => setPlaying(null)}>
@@ -160,6 +160,7 @@ function AnswerSide({
   const key = answerKey(answer);
   const isPlaying = playing === key;
   const change = against ? answerTimeChange(against.responseMs, answer.responseMs) : null;
+  const repairs = answerRepairs(answer.repairs);
   return (
     <div className={`speech-compare-side${change ? ` speech-side-${change.tone}` : ''}`}>
       <div className="speech-side-head">
@@ -182,6 +183,16 @@ function AnswerSide({
           <p className={`speech-answer-change speech-answer-${change.tone}`}>
             <span aria-hidden="true">{change.tone === 'concern' ? '↑' : '↓'}</span> {change.text}
           </p>
+        )}
+        {repairs && (
+          <div className="meta speech-answer-repairs">
+            <p>{repairs.count}</p>
+            {repairs.heard.length > 0 && (
+              <ul aria-label={`Stops and restarts heard in the ${label.toLowerCase()} answer`}>
+                {repairs.heard.map((h, i) => <li key={i}>{h}</li>)}
+              </ul>
+            )}
+          </div>
         )}
       </div>
       <blockquote className="quote">

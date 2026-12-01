@@ -351,6 +351,8 @@ export interface ComparedAnswer {
   endMs: number;
   /** How long they took to start answering once Hachi stopped; null when they started before it had. */
   responseMs?: number | null;
+  /** Stops and restarts heard in the answer, as said; absent when the recording was not listened to. */
+  repairs?: { kind: 'filler' | 'repetition' | 'false_start' | 'correction'; quote: string }[];
 }
 
 export interface SpeechComparison {

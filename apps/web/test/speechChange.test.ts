@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerTimeChange, describeChange } from '../src/speech';
+import { answerRepairs, answerTimeChange, describeChange } from '../src/speech';
 
 describe('F02 change markers', () => {
   it('marks a slower answer as a concern, with the direction and how much', () => {
@@ -43,5 +43,15 @@ describe('F02 change markers', () => {
     expect(answerTimeChange(null, 1300)).toBeNull();
     expect(answerTimeChange(undefined, 1300)).toBeNull();
     expect(answerTimeChange(1000, null)).toBeNull();
+  });
+
+  it('lists the stops and restarts heard in one answer, as said, and nothing when nobody listened', () => {
+    expect(answerRepairs([{ kind: 'false_start', quote: 'of- often' }, { kind: 'repetition', quote: 'I I suppose' }])).toEqual({
+      count: '2 stops and restarts heard',
+      heard: ['“of- often” (false start)', '“I I suppose” (repeated word)'],
+    });
+    expect(answerRepairs([{ kind: 'filler', quote: 'well, um, I' }])).toEqual({ count: '1 stop or restart heard', heard: ['“well, um, I” (filler)'] });
+    expect(answerRepairs([])).toEqual({ count: 'No stops or restarts heard', heard: [] });
+    expect(answerRepairs(undefined)).toBeNull();
   });
 });

@@ -487,6 +487,16 @@ describe('F02: answer clips', () => {
     expect(r.update.analysis.answers).toEqual([{ date: '2026-10-02', itemId: 'uls3.left_out', option: 2 }]);
   });
 
+  it('gives the clip the repairs heard in its answer when the recording was listened to', () => {
+    const repairs = [
+      { kind: 'false_start' as const, quote: 'grand- grandson', startMs: 7200 },
+      { kind: 'repetition' as const, quote: 'a a biscuit', startMs: 15100 },
+    ];
+    const timing = { responseLatencyMs: 1000, repairRate: 4, examples: [], repairs };
+    const r = analyse(input({ audio: parseWav(recording()), review: answered(3), timing }));
+    expect(r.update.analysis.clips![0]!.repairs).toEqual([{ kind: 'repetition', quote: 'a a biscuit' }]);
+  });
+
   it('makes no clips for a reconnected call, whose turn times do not follow its first recording', () => {
     for (const reconnected of [call({ streams: 2 }), call({ extraAudioUris: ['gs://hachi-audio/res-1/2026-10-02-1-2.wav'] })]) {
       const r = analyse(input({ call: reconnected, audio: parseWav(recording()), review: answered(3) }));
