@@ -41,7 +41,7 @@ import { GeminiListener, LISTENING_INSTRUCTION, type ListeningReview, type Recor
 import { analyzeCall, type WorkerDeps } from '../src/worker.js';
 import { mixCall, trimSilence, type Clip } from './mix.js';
 import { generateScenario, HACHI_VOICE, hashSeed, type PersonProfile, type ScriptedCall } from './scenario.js';
-import { demoCall, demoProfile } from './demo-call.js';
+import { demoCall, demoPeople, demoProfile } from './demo-call.js';
 import { asLiveTranscript } from './live-transcript.js';
 import { checkAnswers, describeCheck, type AnswerCheck } from './set-questions.js';
 import { CloudTts, TTS_SAMPLE_RATE } from './tts.js';
@@ -62,7 +62,8 @@ if (!orgId) throw new Error('Pass --org <organization id>: the demo residents be
 const CACHE = join(import.meta.dirname, '.cache');
 const demoNames = JSON.parse(await readFile(join(import.meta.dirname, 'demo-names.json'), 'utf8')) as {
   staff: string;
-  residents: Record<string, { name: string; householdNotes: string }>;
+  /** `residentId` rebuilds that resident instead of `demo-<person id>`. */
+  residents: Record<string, { name: string; householdNotes: string; residentId?: string }>;
 };
 const project = process.env.GOOGLE_CLOUD_PROJECT?.trim() || 'hachicall-nao';
 const bucket = process.env.RECORDINGS_BUCKET?.trim();
@@ -149,8 +150,9 @@ const deps: WorkerDeps = {
 
 const wanted = args.people.split(',').map((s) => s.trim());
 const scenario = generateScenario(seed);
-const people = scenario.people.filter((p) => wanted.includes(p.profile.id));
-if (people.length !== wanted.length) throw new Error(`Unknown people in --people; known: ${scenario.people.map((p) => p.profile.id).join(', ')}`);
+const everyone = [...scenario.people, ...demoPeople(seed)];
+const people = everyone.filter((p) => wanted.includes(p.profile.id));
+if (people.length !== wanted.length) throw new Error(`Unknown people in --people; known: ${everyone.map((p) => p.profile.id).join(', ')}`);
 const unnamed = wanted.filter((id) => !demoNames.residents[id]);
 if (unnamed.length) throw new Error(`No demo name for ${unnamed.join(', ')} in demo-names.json`);
 
@@ -178,8 +180,15 @@ function keptSettings(existing: Resident): Partial<Resident> {
   return Object.fromEntries(fields.map((k) => [k, existing[k]]));
 }
 
+/**
+ * The resident as the worker sees it while the calls are analysed: with nobody to alert. A case
+ * that notifies staff (an R2 case, say) would otherwise leave outbox entries that the notifier's
+ * sweep delivers, though `noQueue` sends nothing.
+ */
+const withoutContacts = ({ family: _, ...r }: Resident): Resident => ({ ...r, staff: { name: r.staff.name, phone: '', ...(r.staff.uid ? { uid: r.staff.uid } : {}) } });
+
 async function seedPerson({ profile: p, calls }: (typeof people)[number]): Promise<void> {
-  const residentId = `demo-${p.id}`;
+  const residentId = demoNames.residents[p.id]?.residentId ?? `demo-${p.id}`;
   const existing = await store.getResident(residentId);
   const kept = existing && args.reset ? keptSettings(existing) : {};
   if (existing && args.reset) {
@@ -226,51 +235,58 @@ async function seedPerson({ profile: p, calls }: (typeof people)[number]): Promi
   const { change, note } = demoProfile(p);
   console.log(`${residentId}: ${resident.name}, ${change} (${note}), ${calls.length} calls from ${calls[0]!.startedAt.slice(0, 10)} (+${shift / DAY} days)${keptNote}`);
   if (args['dry-run']) return;
-  await store.createResident(resident);
+  await store.createResident(withoutContacts(resident));
 
-  for (const scripted of calls) {
-    const startedAt = shifted(scripted.startedAt);
-    // The questions the worker will look for answers to: by date, as in `analyzeCall`.
-    const { call: sc, asked } = demoCall(seed, p, scripted.day, serviceStartedAt.slice(0, 10), startedAt.slice(0, 10));
-    const mixed = await render(sc, p);
-    const path = `synthetic-demo/${residentId}/${sc.id}.wav`;
-    const audioUri = `gs://${bucket}/${path}`;
-    await objects.file(path).save(mixed.wav, { contentType: 'audio/wav', resumable: false });
-    wavs.set(audioUri, mixed.wav);
-    const endedAt = new Date(Date.parse(startedAt) + mixed.durationMs).toISOString();
-    const call: CallRecord = {
-      id: sc.id,
-      residentId,
-      source: 'live',
-      synthetic: true,
-      status: 'completed',
-      channel: 'pstn',
-      startedAt,
-      endedAt,
-      durationSec: Math.round(mixed.durationMs / 1000),
-      localDate: startedAt.slice(0, 10),
-      audioUri,
-      transcript: asLiveTranscript(mixed.transcript, seed, sc.id),
-      conversation: { endedBy: 'agent', at: endedAt },
-      analysisPending: true,
-      createdAt: startedAt,
-    };
-    await store.createCallIfAbsent(call);
-    let result = await analyzeCall(deps, { residentId, callId: sc.id }, 0);
-    for (let attempt = 1; result.outcome === 'retry' && attempt < 5; attempt++) {
-      await new Promise((r) => setTimeout(r, 2000 * attempt));
-      result = await analyzeCall(deps, { residentId, callId: sc.id }, attempt);
+  try {
+    for (const scripted of calls) {
+      const startedAt = shifted(scripted.startedAt);
+      // The questions the worker will look for answers to: by date, as in `analyzeCall`.
+      const { call: sc, asked } = demoCall(seed, p, scripted.day, serviceStartedAt.slice(0, 10), startedAt.slice(0, 10));
+      const mixed = await render(sc, p);
+      const path = `synthetic-demo/${residentId}/${sc.id}.wav`;
+      const audioUri = `gs://${bucket}/${path}`;
+      await objects.file(path).save(mixed.wav, { contentType: 'audio/wav', resumable: false });
+      wavs.set(audioUri, mixed.wav);
+      const endedAt = new Date(Date.parse(startedAt) + mixed.durationMs).toISOString();
+      const call: CallRecord = {
+        id: sc.id,
+        residentId,
+        source: 'live',
+        synthetic: true,
+        status: 'completed',
+        channel: 'pstn',
+        startedAt,
+        endedAt,
+        durationSec: Math.round(mixed.durationMs / 1000),
+        localDate: startedAt.slice(0, 10),
+        audioUri,
+        transcript: asLiveTranscript(mixed.transcript, seed, sc.id),
+        conversation: { endedBy: 'agent', at: endedAt },
+        analysisPending: true,
+        createdAt: startedAt,
+      };
+      await store.createCallIfAbsent(call);
+      let result = await analyzeCall(deps, { residentId, callId: sc.id }, 0);
+      for (let attempt = 1; result.outcome === 'retry' && attempt < 5; attempt++) {
+        await new Promise((r) => setTimeout(r, 2000 * attempt));
+        result = await analyzeCall(deps, { residentId, callId: sc.id }, attempt);
+      }
+      const saved = await store.getCall(residentId, sc.id);
+      const f = saved?.speech?.features;
+      console.log(
+        `  ${p.name} day ${String(sc.day).padStart(2)} ${result.outcome}${'rules' in result && result.rules.length ? ` ${result.rules.join(',')}` : ''}` +
+          (f
+            ? ` latency ${f.responseLatencyMs ?? '-'} ms, repairs ${f.repairRate?.toFixed(1) ?? '-'}/100,` +
+              ` word variety ${f.lexicalDiversity?.toFixed(2) ?? '-'}, on topic ${f.topicCoherence?.toFixed(2) ?? '-'}, intake ${saved?.analysis?.intake?.status ?? '-'}`
+            : ''),
+      );
+      for (const check of checkAnswers(asked, mixed.transcript, saved?.analysis?.answers ?? [], saved?.analysis?.clips ?? [])) {
+        console.log(`    ${describeCheck(check)}`);
+        checks.push(check);
+      }
     }
-    const saved = await store.getCall(residentId, sc.id);
-    const f = saved?.speech?.features;
-    console.log(
-      `  ${p.name} day ${String(sc.day).padStart(2)} ${result.outcome}${'rules' in result && result.rules.length ? ` ${result.rules.join(',')}` : ''}` +
-        (f ? ` latency ${f.responseLatencyMs ?? '-'} ms, repairs ${f.repairRate?.toFixed(1) ?? '-'}/100` : ''),
-    );
-    for (const check of checkAnswers(asked, mixed.transcript, saved?.analysis?.answers ?? [], saved?.analysis?.clips ?? [])) {
-      console.log(`    ${describeCheck(check)}`);
-      checks.push(check);
-    }
+  } finally {
+    await store.updateResident(residentId, (r) => ({ ...r, staff: resident.staff, ...(resident.family ? { family: resident.family } : {}) }));
   }
 }
 

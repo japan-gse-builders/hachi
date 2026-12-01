@@ -10,7 +10,8 @@
     "syn-c2": { "name": "Walter Hughes", "householdNotes": "Has a flat near the harbor. Daughter Rachel visits twice a year." },
     "syn-c3": { "name": "Irene Okada", "householdNotes": "Daughter Laura lives in Tokyo and calls most evenings." },
     "syn-c4": { "name": "George Bennett", "householdNotes": "Keen photographer; son Richard lives abroad." },
-    "syn-c5": { "name": "Mary Fujita", "householdNotes": "Walks by the canal most mornings." }
+    "syn-c5": { "name": "Mary Fujita", "householdNotes": "Walks by the canal most mornings." },
+    "syn-h1": { "name": "Helen Foster", "householdNotes": "Enjoys gardening and chats with a neighbor most afternoons.", "residentId": "demo-gse-patient-1" }
   },
   "testResidents": [
     "Kenji Mori",

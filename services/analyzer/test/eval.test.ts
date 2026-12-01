@@ -1,4 +1,4 @@
-import { itemsForCall, measureVoiceTiming, parseWav, SCREEN_ITEMS, tokenize, type Turn } from '@hachi/core';
+import { itemsForCall, mattr, measureVoiceTiming, parseWav, SCREEN_ITEMS, tokenize, type Turn } from '@hachi/core';
 import { describe, expect, it } from 'vitest';
 import { pearson, renderReport, summarise, type CallResult, type PersonInfo } from '../eval/metrics.js';
 import { mixCall, stereoWav, trimSilence, type Clip } from '../eval/mix.js';
@@ -15,7 +15,7 @@ import {
   SERVICE_STARTED_AT,
 } from '../eval/scenario.js';
 import { contract, HABITS, heard, MAX_PAUSE_MS, withElderSpeech } from '../eval/elder-speech.js';
-import { demoCall, demoProfile } from '../eval/demo-call.js';
+import { DEMO_PEOPLE, demoCall, demoProfile } from '../eval/demo-call.js';
 import { asLiveTranscript } from '../eval/live-transcript.js';
 import { askItem, checkAnswers, describeCheck, REPLIES, withSetQuestions, type AskedItem } from '../eval/set-questions.js';
 import { pauseMark, synthesisInput, withoutPauses } from '../eval/tts.js';
@@ -392,6 +392,30 @@ describe('demo calls', () => {
     const [before, after] = [replies((d) => d < 28), replies((d) => d >= 30)];
     expect(repairsPerWord(after)).toBeGreaterThan(2.5 * repairsPerWord(before));
     expect(meanGap(after) / meanGap(before)).toBeGreaterThan(1.5);
+  });
+
+  it('give the demo-only Helen all four changes, and say she has hardly eaten in the last two calls', () => {
+    const helen = DEMO_PEOPLE.find((p) => p.id === 'syn-h1')!;
+    expect(PEOPLE.some((p) => p.id === 'syn-h1')).toBe(false);
+    expect(helen).toMatchObject({ change: 'all_four', expectedFeatures: ['responseLatencyMs', 'repairRate', 'lexicalDiversity', 'topicCoherence'] });
+    expect(demoProfile(helen)).toEqual(helen);
+    const built = CALL_DAYS.map((day) => ({ day, ...demoCall(2026, helen, day, '2026-06-01', '2026-07-01') }));
+    const replies = (days: (d: number) => boolean) => built.filter((c) => days(c.day)).flatMap((c) => c.call.turns.filter((t) => t.speaker === 'resident' && !t.interrupts));
+    const words = (ts: ReturnType<typeof replies>) => tokenize(ts.map((t) => t.text).join(' '));
+    const repairsPerWord = (ts: ReturnType<typeof replies>) => ts.reduce((n, t) => n + repairsIn(t.spoken), 0) / words(ts).length;
+    const meanGap = (ts: ReturnType<typeof replies>) => ts.reduce((n, t) => n + t.gapBeforeMs, 0) / ts.length;
+    const [before, after] = [replies((d) => d < 28), replies((d) => d >= 30)];
+    expect(repairsPerWord(after)).toBeGreaterThan(2.5 * repairsPerWord(before));
+    expect(meanGap(after) / meanGap(before)).toBeGreaterThan(1.5);
+    expect(mattr(words(after))!).toBeLessThan(mattr(words(before))! - 0.04);
+
+    for (const { day, call } of built) {
+      const turns = call.turns.filter((t) => !t.interrupts);
+      const meal = turns.findIndex((t, i) => t.speaker === 'resident' && i > 1);
+      const poor = /very little to eat|much of an appetite/.test(turns[meal]!.text);
+      expect(poor).toBe(day === 31 || day === 32);
+      expect(turns[meal + 1]!.text.startsWith('Oh dear, I am sorry to hear that.')).toBe(poor);
+    }
   });
 });
 

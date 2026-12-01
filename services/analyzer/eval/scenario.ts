@@ -6,7 +6,7 @@
 import type { SpeechFeature } from '@hachi/core';
 
 export type Expected = 'none' | 'watch' | 'action';
-export type ChangeKind = 'none' | 'slower' | 'repairs' | 'slower_repairs' | 'vocabulary' | 'drift' | 'mild';
+export type ChangeKind = 'none' | 'slower' | 'repairs' | 'slower_repairs' | 'all_four' | 'vocabulary' | 'drift' | 'mild';
 export const DISFLUENCY_KINDS = ['filler', 'repetition', 'false_start', 'correction'] as const;
 export type DisfluencyKind = (typeof DISFLUENCY_KINDS)[number];
 
@@ -307,7 +307,7 @@ const QUESTIONS: Record<Topic, string[]> = {
   weather: ['How has the weather been where you are?', 'Has it been warm where you are?'],
 };
 
-const ACKS = ['That is good to hear.', 'Oh, how lovely.', 'I see.', 'Thank you for telling me.', 'That sounds nice.', 'Mm, I understand.'];
+export const ACKS = ['That is good to hear.', 'Oh, how lovely.', 'I see.', 'Thank you for telling me.', 'That sounds nice.', 'Mm, I understand.'];
 
 const SENTENCES: Record<Topic, string[]> = {
   feeling: [
@@ -469,6 +469,10 @@ export function effectsFor(change: ChangeKind, s: number): Effects {
       return { ...e, repairFactor: 1 + 2 * s };
     case 'slower_repairs':
       return { ...e, gapFactor: 1 + 0.85 * s, repairFactor: 1 + 2 * s };
+    // Every measure at once; fewer stock phrases and digressions than `vocabulary` and `drift`
+    // alone, so a reply still says something.
+    case 'all_four':
+      return { gapFactor: 1 + 0.85 * s, repairFactor: 1 + 2 * s, genericShare: 0.5 * s, offTopicShare: 0.35 * s };
     case 'vocabulary':
       return { ...e, genericShare: 0.85 * s };
     case 'drift':
