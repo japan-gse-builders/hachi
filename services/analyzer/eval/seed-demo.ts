@@ -4,12 +4,13 @@
  * analysed in date order by the production worker (`analyzeCall`), exactly as live calls are.
  * Dates are shifted so the last call is today. Residents are paused (no calls are placed) and have
  * no contact details, so nobody is called or notified. Everything is marked `synthetic: true`.
- * Names and household notes are made up (`demo-names.json`). The residents say the conversation
- * the way older people do (`elder-speech.ts`), so its Gemini results are not those of `eval:r3`;
- * they are cached the same way. Each call also asks that day's set questions, so the case page has
- * answers to compare (F02). Turn times are stamped late, as the live transcript's are
- * (`live-transcript.ts`), and the log says whether each answer was picked up and whether its clip
- * plays the reply that answered it.
+ * Names and household notes are made up (`demo-names.json`). Each call is a demo call
+ * (`demo-call.ts`): Hachi goes through it as on a live call, the residents say the conversation
+ * the way older people do, Edith has both changes the demo narrates, and that day's set questions
+ * are asked, so the case page has answers to compare (F02). Its Gemini results are therefore not
+ * those of `eval:r3`; they are cached the same way. Turn times are stamped late, as the live
+ * transcript's are (`live-transcript.ts`), and the log says whether each answer was picked up and
+ * whether its clip plays the reply that answered it.
  *
  *   npm run seed:demo -w @hachi/analyzer -- --org <orgId> [--seed 2026] [--people syn-c1,syn-c2,syn-s1] [--dry-run] [--reset]
  *     [--family-login-of <residentId>]
@@ -31,7 +32,7 @@ import { parseArgs } from 'node:util';
 import { GoogleGenAI } from '@google/genai';
 import type { TaskQueue } from '@hachi/cloud';
 import { FirestoreStore, type CallRecord, type Resident } from '@hachi/store';
-import { itemsForCall, parseSpendSettings } from '@hachi/core';
+import { parseSpendSettings } from '@hachi/core';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
@@ -40,9 +41,9 @@ import { GeminiListener, LISTENING_INSTRUCTION, type ListeningReview, type Recor
 import { analyzeCall, type WorkerDeps } from '../src/worker.js';
 import { mixCall, trimSilence, type Clip } from './mix.js';
 import { generateScenario, HACHI_VOICE, hashSeed, type PersonProfile, type ScriptedCall } from './scenario.js';
-import { withElderSpeech } from './elder-speech.js';
+import { demoCall, demoProfile } from './demo-call.js';
 import { asLiveTranscript } from './live-transcript.js';
-import { checkAnswers, describeCheck, withSetQuestions, type AnswerCheck } from './set-questions.js';
+import { checkAnswers, describeCheck, type AnswerCheck } from './set-questions.js';
 import { CloudTts, TTS_SAMPLE_RATE } from './tts.js';
 
 const { values: args } = parseArgs({
@@ -222,14 +223,15 @@ async function seedPerson({ profile: p, calls }: (typeof people)[number]): Promi
     ...kept,
   };
   const keptNote = Object.keys(kept).length ? `, keeping ${Object.keys(kept).join(', ')}` : '';
-  console.log(`${residentId}: ${resident.name}, ${p.change} (${p.note}), ${calls.length} calls from ${calls[0]!.startedAt.slice(0, 10)} (+${shift / DAY} days)${keptNote}`);
+  const { change, note } = demoProfile(p);
+  console.log(`${residentId}: ${resident.name}, ${change} (${note}), ${calls.length} calls from ${calls[0]!.startedAt.slice(0, 10)} (+${shift / DAY} days)${keptNote}`);
   if (args['dry-run']) return;
   await store.createResident(resident);
 
   for (const scripted of calls) {
     const startedAt = shifted(scripted.startedAt);
     // The questions the worker will look for answers to: by date, as in `analyzeCall`.
-    const { call: sc, asked } = withSetQuestions(seed, withElderSpeech(seed, scripted, p), p, itemsForCall(serviceStartedAt.slice(0, 10), startedAt.slice(0, 10)));
+    const { call: sc, asked } = demoCall(seed, p, scripted.day, serviceStartedAt.slice(0, 10), startedAt.slice(0, 10));
     const mixed = await render(sc, p);
     const path = `synthetic-demo/${residentId}/${sc.id}.wav`;
     const audioUri = `gs://${bucket}/${path}`;

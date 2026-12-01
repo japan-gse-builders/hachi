@@ -6,7 +6,7 @@
 import type { SpeechFeature } from '@hachi/core';
 
 export type Expected = 'none' | 'watch' | 'action';
-export type ChangeKind = 'none' | 'slower' | 'repairs' | 'vocabulary' | 'drift' | 'mild';
+export type ChangeKind = 'none' | 'slower' | 'repairs' | 'slower_repairs' | 'vocabulary' | 'drift' | 'mild';
 export const DISFLUENCY_KINDS = ['filler', 'repetition', 'false_start', 'correction'] as const;
 export type DisfluencyKind = (typeof DISFLUENCY_KINDS)[number];
 
@@ -467,6 +467,8 @@ export function effectsFor(change: ChangeKind, s: number): Effects {
       return { ...e, gapFactor: 1 + 0.85 * s };
     case 'repairs':
       return { ...e, repairFactor: 1 + 2 * s };
+    case 'slower_repairs':
+      return { ...e, gapFactor: 1 + 0.85 * s, repairFactor: 1 + 2 * s };
     case 'vocabulary':
       return { ...e, genericShare: 0.85 * s };
     case 'drift':
@@ -555,19 +557,32 @@ export function callId(personId: string, day: number): string {
   return `${personId}-d${String(day).padStart(2, '0')}`;
 }
 
-export function buildCall(seed: number, p: PersonProfile, day: number): ScriptedCall {
+export interface BuildOptions {
+  /**
+   * As the live call goes (`buildSystemInstruction` in the voice gateway): Hachi says it is an AI
+   * and that the call is recorded, and always asks about meals after how they feel.
+   */
+  liveFlow?: boolean;
+}
+
+export function buildCall(seed: number, p: PersonProfile, day: number, { liveFlow = false }: BuildOptions = {}): ScriptedCall {
   const r = rng(hashSeed(seed, p.id, day));
   const strength = p.change === 'none' ? 0 : changeStrength(day);
   const cold = p.badDay === day;
   const e = cold ? { gapFactor: 1.8, repairFactor: 3, genericShare: 0, offTopicShare: 0 } : effectsFor(p.change, strength);
-  const topics: Topic[] = ['feeling', ...shuffle(r, OTHER_TOPICS).slice(0, 4)];
+  const topics: Topic[] = liveFlow
+    ? ['feeling', 'meals', ...shuffle(r, OTHER_TOPICS.filter((t) => t !== 'meals')).slice(0, 3)]
+    : ['feeling', ...shuffle(r, OTHER_TOPICS).slice(0, 4)];
+  const greeting = liveFlow
+    ? `Good morning ${p.name}, this is Hachi, an AI assistant calling for the daily check-in. The call is recorded so your care team can help.`
+    : `Good morning ${p.name}, this is Hachi calling for our daily chat.`;
   const used = new Set<string>();
   const callGap = Math.exp(0.1 * gaussian(r));
 
   const turns: ScriptedTurn[] = [];
   topics.forEach((topic, i) => {
     const q = fill(r, pick(r, QUESTIONS[topic]), p);
-    const agent = i === 0 ? `Good morning ${p.name}, this is Hachi calling for our daily chat. ${q}` : `${pick(r, ACKS)} ${q}`;
+    const agent = i === 0 ? `${greeting} ${q}` : `${pick(r, ACKS)} ${q}`;
     turns.push({ speaker: 'agent', text: agent, spoken: agent, gapBeforeMs: i === 0 ? 500 : int(r, 600, 1000) });
     const text = answer(r, p, topic, used, e, cold);
     const gap = Math.round(Math.min(9000, Math.max(600, p.gapMs * callGap * e.gapFactor * Math.exp(0.22 * gaussian(r)))));

@@ -12,12 +12,11 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { GoogleGenAI } from '@google/genai';
-import { itemsForCall, measureVoiceTiming, monoWav, parseWav, speechSegments, tokenize } from '@hachi/core';
+import { measureVoiceTiming, monoWav, parseWav, speechSegments, tokenize } from '@hachi/core';
 import { GeminiListener, LISTENING_INSTRUCTION, type ListeningReview } from '../src/voice.js';
-import { withElderSpeech } from './elder-speech.js';
+import { demoCall, demoProfile } from './demo-call.js';
 import { mixCall, trimSilence, type Clip } from './mix.js';
 import { generateScenario, HACHI_VOICE, hashSeed, SERVICE_STARTED_AT } from './scenario.js';
-import { withSetQuestions } from './set-questions.js';
 import { CloudTts, TTS_SAMPLE_RATE } from './tts.js';
 
 const { values: args } = parseArgs({
@@ -61,7 +60,7 @@ for (const spec of args.calls.split(',')) {
   if (!person || !scripted) throw new Error(`No call ${spec}; give <personId>:<day>`);
   const p = person.profile;
   const date = new Date(Date.parse(SERVICE_STARTED_AT) + scripted.day * 86_400_000).toISOString().slice(0, 10);
-  const { call } = withSetQuestions(seed, withElderSpeech(seed, scripted, p), p, itemsForCall(SERVICE_STARTED_AT.slice(0, 10), date));
+  const { call } = demoCall(seed, p, scripted.day, SERVICE_STARTED_AT.slice(0, 10), date);
   const clips: Clip[] = [];
   const pauses: number[] = [];
   for (const t of call.turns) {
@@ -91,7 +90,7 @@ for (const spec of args.calls.split(',')) {
   };
   const name = `${p.name.toLowerCase()}-day${String(call.day).padStart(2, '0')}`;
   const lines = [
-    `SYNTHETIC demo call ${call.id} (${p.name}, day ${call.day}, change ${p.change}, strength ${call.strength})`,
+    `SYNTHETIC demo call ${call.id} (${p.name}, day ${call.day}, change ${demoProfile(p).change}, strength ${call.strength})`,
     JSON.stringify(stats),
     '',
     ...mixed.transcript.map((t, i) => {

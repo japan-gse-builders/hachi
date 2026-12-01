@@ -62,8 +62,9 @@ Google Cloud AI Builder Cup 2026 提出用。本番環境 <https://hachicall.web
 **画面**：黒地に通話音声の字幕だけ。続けてタイトルカード「Hachi — a daily check-in call. All you need
 is a phone.」
 
-**音声**：Edith の通話の冒頭を 5 秒。「Good morning Edith, this is Hachi calling for our daily chat.」と
-最初の問いかけまで。ナレーションはない。
+**音声**：Edith の通話の冒頭を 5 秒。「Good morning Edith, this is Hachi, an AI assistant calling for the
+daily check-in.」まで。続く「The call is recorded so your care team can help.」と最初の問いかけは第 3 節の
+ナレーションが言うので、ここでは切る。ナレーションはない。
 
 ## 2. 世界の問題と出発点（0:05–0:29 / 49 語）
 
@@ -102,8 +103,8 @@ society」とは言わない（国の数え方によっては日本が 1 位で�
 Edith の紹介は `services/analyzer/eval/demo-names.json` の暮らしの状況（「Lives alone. Son Michael phones
 from overseas on Sundays.」）に合わせている。待ち行列のカードにもこの一行が出る。
 
-Edith の録音は合成の台本なので、挨拶で「AI であること」「録音していること」は言っていない（実際の
-電話では言う）。ナレーションは実際の電話の説明として読む。
+Edith の録音（`seed:demo` のデモ通話）は実際の電話と同じ流れで、Hachi は挨拶で「AI であること」
+「録音していること」を言い、体調の次に必ず食事のことを聞く（`services/analyzer/eval/demo-call.ts`）。
 
 標準化質問（1 回の通話で 2 問）はナレーションから外し、字幕にした。Edith のケース画面の「Screening
 questions」は「Not enough answers yet」なので、語ると画面と食い違って見える。
@@ -128,8 +129,8 @@ Edith のカードを押してケース画面へ移り、第 5 節につなぐ�
 ## 5. Edith の小さな変化（R3）（1:16–1:40 / 43 語 + 音声 3 秒）
 
 **画面**：Edith のケース画面。「Review soon」の札が映っている状態で始める。まず「What was said」の
-言い直しの証拠（1:15 付近の「from the from the bakery」。引用の下に「In their own words · … · 1:15 in」）を
-再生する。続いて「Speech over time」をゆっくり見せる。見出し横の札（「Clear change」など）→「Changed in
+言い直しの証拠（最新の通話の 0:58 付近、「the community centre is is having a tea party on Friday, and
+and, er, I said I'd bake something」の 3〜4 秒。「Why Hachi flagged this」の引用もこの返答）を再生する。続いて「Speech over time」をゆっくり見せる。見出し横の札（「Clear change」など）→「Changed in
 the latest call: …」の一文 → 指標ごとの札（Time to answer / Stops and restarts / Word variety / Staying on
 topic）→ グラフで「Usual for Edith」の帯から最新の点（ひし形）が外れているところ。最新の点にカーソルを
 置くと、日付と値と「(usual … to …)」が出る。
@@ -142,9 +143,10 @@ topic）→ グラフで「Usual for Edith」の帯から最新の点（ひし�
 > with herself, over the past four weeks. Not a diagnosis: a sign of change, with the recording as
 > evidence.
 
-2 文目は Edith（評価の `syn-c1`）の台本どおり。台本の変化は「答えるまでの時間が 70〜100% 延びる」で、
-評価では Time to answer と Stops and restarts の 2 つが変化した指標として出た
-（[r3-synthetic.md](eval/r3-synthetic.md)）。本番でどちらかの札が変化を示していなければ、その半分を削る。
+2 文目はデモの Edith の台本どおり。デモの Edith には「答えるまでの時間が 70〜100% 延びる」と「言い直しが
+3 倍になる」の 2 つの変化を入れてある（`services/analyzer/eval/demo-call.ts`）。評価の `syn-c1` は前者だけの
+ままで、第 9 節の評価の数字はこちらで出したもの（[r3-synthetic.md](eval/r3-synthetic.md)）。本番で
+どちらかの札が変化を示していなければ、その半分を削る。
 
 Edith の「Who was told」は「No notifications were sent for this case.」になる。「Review soon」は誰にも
 通知せず、職員が待ち行列で見るだけの段階なので、これで正しい。映っても構わない。
