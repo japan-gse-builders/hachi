@@ -64,6 +64,13 @@ describe('planNotifications', () => {
     expect(planNotifications(change({ type: 'updated', from: 'emergency' }), ctx)).toEqual([]);
   });
 
+  it('an escalation back to a level staff had lowered from is not taken for the first message', () => {
+    const first = planNotifications(change({ type: 'created', from: null, to: 'emergency' }), ctx).map((m) => m.idempotencyKey);
+    const again = planNotifications(change({ type: 'escalated', from: 'watch', to: 'emergency' }), ctx).map((m) => m.idempotencyKey);
+    expect(again.some((k) => first.includes(k))).toBe(false);
+    expect(planNotifications(change({ type: 'escalated', from: 'watch', to: 'emergency' }), ctx).map((m) => m.idempotencyKey)).toEqual(again);
+  });
+
   it('staff message includes name, urgency, summary and case link (NTF-03)', () => {
     for (const m of planNotifications(change(), ctx).filter((x) => x.recipient === 'staff')) {
       expect(m.body).toContain('Margaret Smith');
