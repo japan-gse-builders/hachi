@@ -150,6 +150,20 @@ export const HABITS: Record<string, Habits> = {
     ['Jean and I used to walk the canal towpath every Sunday.', 'Andrew painted his first watercolour with my old brushes.'],
     ['Sorry, could you repeat that?', 'Pardon? It’s a bad line.'],
   ),
+  'syn-h1': h(
+    ['Oh,', 'Well,', 'Oh, well,', 'Ah,', 'Let me think,'],
+    [', you know', ', I suppose', 'Mind you,', ', I must say', ', really'],
+    ['So there you are.', 'That’s all, really.', 'But there we are.'],
+    ['oh, what’s {his} name', 'oh, you know, {him}', 'oh dear, it’s gone'],
+    ['oh, what’s it called', 'the, er, you know', 'oh, that place'],
+    [
+      'My husband built me a greenhouse when we retired, and I grew tomatoes in it every summer.',
+      'I won second prize for my roses at the village show in Devon, years ago now.',
+      'When Susan was small she used to help me plant the bulbs, she put them in upside down.',
+      'We had an apple tree in the garden in Exeter, and I made a crumble every Sunday in the autumn.',
+    ],
+    ['Sorry, dear, what was that? I didn’t catch it.', 'Pardon? You’ll have to say that again.'],
+  ),
 };
 
 const DEFAULT_HABITS = HABITS['syn-s1']!;

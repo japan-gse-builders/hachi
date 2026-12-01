@@ -6,7 +6,7 @@
 import type { SpeechFeature } from '@hachi/core';
 
 export type Expected = 'none' | 'watch' | 'action';
-export type ChangeKind = 'none' | 'slower' | 'repairs' | 'slower_repairs' | 'vocabulary' | 'drift' | 'mild';
+export type ChangeKind = 'none' | 'slower' | 'repairs' | 'slower_repairs' | 'all_four' | 'vocabulary' | 'drift' | 'mild';
 export const DISFLUENCY_KINDS = ['filler', 'repetition', 'false_start', 'correction'] as const;
 export type DisfluencyKind = (typeof DISFLUENCY_KINDS)[number];
 
@@ -307,7 +307,7 @@ const QUESTIONS: Record<Topic, string[]> = {
   weather: ['How has the weather been where you are?', 'Has it been warm where you are?'],
 };
 
-const ACKS = ['That is good to hear.', 'Oh, how lovely.', 'I see.', 'Thank you for telling me.', 'That sounds nice.', 'Mm, I understand.'];
+export const ACKS = ['That is good to hear.', 'Oh, how lovely.', 'I see.', 'Thank you for telling me.', 'That sounds nice.', 'Mm, I understand.'];
 
 const SENTENCES: Record<Topic, string[]> = {
   feeling: [
@@ -452,6 +452,8 @@ export interface Effects {
   repairFactor: number;
   genericShare: number;
   offTopicShare: number;
+  /** Stock phrases drawn from only the first this many: a narrowing vocabulary repeats the same few. */
+  genericPool?: number;
 }
 
 /** Change ramps in quickly after the baseline window: 70% on day 28, full from day 30. */
@@ -469,6 +471,10 @@ export function effectsFor(change: ChangeKind, s: number): Effects {
       return { ...e, repairFactor: 1 + 2 * s };
     case 'slower_repairs':
       return { ...e, gapFactor: 1 + 0.85 * s, repairFactor: 1 + 2 * s };
+    // Every measure at once. Digressions vary the words, so the stock phrases are a narrower set
+    // than `vocabulary` uses, to keep word variety out of its usual range in each recent call.
+    case 'all_four':
+      return { gapFactor: 1 + 0.85 * s, repairFactor: 1 + 2 * s, genericShare: 0.75 * s, offTopicShare: 0.25 * s, genericPool: 5 };
     case 'vocabulary':
       return { ...e, genericShare: 0.85 * s };
     case 'drift':
@@ -542,7 +548,7 @@ function answer(r: Rng, p: PersonProfile, topic: Topic, used: Set<string>, e: Ef
       used.add(s);
       parts.push(s);
     } else if (x < e.offTopicShare + e.genericShare) {
-      parts.push(pick(r, GENERIC));
+      parts.push(pick(r, GENERIC.slice(0, e.genericPool)));
     } else {
       const pool = SENTENCES[topic].filter((s) => !used.has(s));
       const t = pick(r, pool.length ? pool : SENTENCES[topic]);

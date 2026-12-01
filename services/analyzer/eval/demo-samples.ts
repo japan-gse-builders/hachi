@@ -14,7 +14,7 @@ import { parseArgs } from 'node:util';
 import { GoogleGenAI } from '@google/genai';
 import { measureVoiceTiming, monoWav, parseWav, speechSegments, tokenize } from '@hachi/core';
 import { GeminiListener, LISTENING_INSTRUCTION, type ListeningReview } from '../src/voice.js';
-import { demoCall, demoProfile } from './demo-call.js';
+import { demoCall, demoPeople, demoProfile } from './demo-call.js';
 import { mixCall, trimSilence, type Clip } from './mix.js';
 import { generateScenario, HACHI_VOICE, hashSeed, SERVICE_STARTED_AT } from './scenario.js';
 import { CloudTts, TTS_SAMPLE_RATE } from './tts.js';
@@ -51,11 +51,11 @@ async function listen(wav: Buffer): Promise<ListeningReview> {
   }
 }
 
-const scenario = generateScenario(seed);
+const everyone = [...generateScenario(seed).people, ...demoPeople(seed)];
 await mkdir(out, { recursive: true });
 for (const spec of args.calls.split(',')) {
   const [personId, dayText] = spec.trim().split(':');
-  const person = scenario.people.find((p) => p.profile.id === personId);
+  const person = everyone.find((p) => p.profile.id === personId);
   const scripted = person?.calls.find((c) => c.day === Number(dayText));
   if (!person || !scripted) throw new Error(`No call ${spec}; give <personId>:<day>`);
   const p = person.profile;
