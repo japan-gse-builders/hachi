@@ -9,6 +9,7 @@ import {
   questionText,
   type ComparableCall,
   type Detection,
+  type HeardRepair,
   type PcmAudio,
   type Segment,
   type Turn,
@@ -109,6 +110,24 @@ describe('answerClips (F02)', () => {
     expect(clips.map((c) => [c.itemId, c.startMs])).toEqual([['uls3.left_out', 1000]]);
   });
 
+  it('gives each clip the repairs heard near its answer whose words are in it, and none when nobody listened', () => {
+    const heard: HeardRepair[] = [
+      // The model's times are rough: this one is placed seconds after the answer it was said in.
+      { kind: 'false_start', quote: 'of- often', startMs: 7000 },
+      { kind: 'repetition', quote: 'I I suppose', startMs: 3600 },
+      // Near the answer, but said in another reply.
+      { kind: 'correction', quote: 'Tuesday, no, Wednesday', startMs: 3000 },
+      { kind: 'filler', quote: 'um, Often I', startMs: 20_000 },
+    ];
+    const clip = answerClips(audio([{ startMs: 2500, endMs: 4000 }], question), transcript, answer, heard)[0];
+    expect(clip?.repairs).toEqual([
+      { kind: 'false_start', quote: 'of- often' },
+      { kind: 'repetition', quote: 'I I suppose' },
+    ]);
+    expect(answerClips(audio([{ startMs: 2500, endMs: 4000 }], question), transcript, answer, [])[0]?.repairs).toEqual([]);
+    expect(answerClips(audio([{ startMs: 2500, endMs: 4000 }], question), transcript, answer)[0]).not.toHaveProperty('repairs');
+  });
+
   it('caps a long answer at the clip length', () => {
     const clip = answerClips(audio([{ startMs: 2500, endMs: 30_000 }], question), transcript, answer)[0]!;
     expect(clip.endMs - 2500).toBe(CLIP_MAX_MS);
@@ -181,6 +200,13 @@ describe('compareSpeech (F02)', () => {
     expect(cmp).toMatchObject({ callId: 'now', at: at(40), gap: null, averagedOver: 3, recentCalls: 3, recentRecordings: 3, usualCalls: 2, usualRecordings: 2, changes: contributors });
     expect(cmp.questions.map((q) => q.itemId)).toEqual(['uls3.left_out', 'kcl.shopping']);
     expect(cmp.questions[0]).toMatchObject({ usual: { callId: 'u2', answer: 'Hardly ever or never' }, usualFromBaseline: true, recent: { callId: 'now', answer: 'Often' } });
+  });
+
+  it('passes on the repairs heard in each answer, and leaves them off clips cut before they were counted', () => {
+    const heard = { ...clip('uls3.left_out'), repairs: [{ kind: 'false_start' as const, quote: 'of- often' }] };
+    const cmp = compareSpeech(change, [call('u', 3, [clip('uls3.left_out')]), ...recent([heard])], baseline);
+    expect(cmp.questions[0]!.recent.repairs).toEqual([{ kind: 'false_start', quote: 'of- often' }]);
+    expect(cmp.questions[0]!.usual).not.toHaveProperty('repairs');
   });
 
   it('takes an answer from another recent call when the flagged call has none for that question', () => {

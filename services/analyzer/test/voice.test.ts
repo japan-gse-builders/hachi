@@ -67,6 +67,12 @@ describe('measureRecording', () => {
       { kind: 'false_start', quote: 'grand- grandson', startMs: 7200 },
       { kind: 'repetition', quote: 'a a biscuit', startMs: 15100 },
     ]);
+    // Every one the rate counts, fillers too, for the answers they fall in.
+    expect(m.repairs).toEqual([
+      { kind: 'filler', quote: 'fine, um, a little', startMs: 5500 },
+      { kind: 'false_start', quote: 'grand- grandson', startMs: 7200 },
+      { kind: 'repetition', quote: 'a a biscuit', startMs: 15100 },
+    ]);
     const sent = parseWav(fake.heard[0]!);
     expect(sent.channels).toHaveLength(1);
     expect(sent.sampleRate).toBe(8000);
@@ -77,6 +83,7 @@ describe('measureRecording', () => {
     const m = await measureRecording(recording([[5000, 7000]]), TRANSCRIPT, fake);
     expect(fake.heard).toHaveLength(0);
     expect(m).toMatchObject({ responseLatencyMs: 1000, repairRate: null, audioQuality: null });
+    expect(m).not.toHaveProperty('repairs');
   });
 
   it('has no repair rate when the model heard no words', async () => {
