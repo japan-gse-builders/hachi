@@ -15,6 +15,7 @@ import {
   SERVICE_STARTED_AT,
 } from '../eval/scenario.js';
 import { contract, HABITS, heard, MAX_PAUSE_MS, withElderSpeech } from '../eval/elder-speech.js';
+import { demoCall, demoProfile } from '../eval/demo-call.js';
 import { asLiveTranscript } from '../eval/live-transcript.js';
 import { askItem, checkAnswers, describeCheck, REPLIES, withSetQuestions, type AskedItem } from '../eval/set-questions.js';
 import { pauseMark, synthesisInput, withoutPauses } from '../eval/tts.js';
@@ -361,6 +362,36 @@ describe('demo residents’ way of speaking', () => {
     expect(synthesisInput('Fish & chips.')).toEqual({ text: 'Fish & chips.' });
     expect(synthesisInput(`Well, ${pauseMark(640)} fish & chips.`)).toEqual({ ssml: '<speak>Well, <break time="640ms"/> fish &amp; chips.</speak>' });
     expect(withoutPauses(`Well, ${pauseMark(640)} fish.`)).toBe('Well, fish.');
+  });
+});
+
+describe('demo calls', () => {
+  const calls = (id: string) => {
+    const p = PEOPLE.find((x) => x.id === id)!;
+    return CALL_DAYS.map((day) => ({ day, ...demoCall(2026, p, day, '2026-06-01', new Date(Date.parse('2026-06-01') + day * 86_400_000).toISOString().slice(0, 10)) }));
+  };
+
+  it('go as a live call does: Hachi says it is an AI and that the call is recorded, then asks how they feel and what they have eaten', () => {
+    for (const { call } of calls('syn-s1')) {
+      const agent = call.turns.filter((t) => t.speaker === 'agent').map((t) => t.text);
+      expect(agent[0]).toMatch(/^Good morning Margaret, this is Hachi, an AI assistant .*The call is recorded/);
+      expect(agent[0]).toMatch(/feeling/);
+      expect(agent[1]).toMatch(/eat|breakfast/);
+    }
+    expect(generateScenario(2026).people[0]!.calls[0]!.turns[0]!.text).toMatch(/^Good morning Margaret, this is Hachi calling for our daily chat\./);
+  });
+
+  it('give Edith both changes the demo narrates, slower answers and more restarts, and leave the others and the R3 Edith as they are', () => {
+    expect(demoProfile(PEOPLE.find((p) => p.id === 'syn-c1')!)).toMatchObject({ change: 'slower_repairs', expectedFeatures: ['responseLatencyMs', 'repairRate'] });
+    expect(PEOPLE.find((p) => p.id === 'syn-c1')!.change).toBe('slower');
+    for (const p of PEOPLE.filter((x) => x.id !== 'syn-c1')) expect(demoProfile(p)).toEqual(p);
+    const edith = calls('syn-c1');
+    const replies = (days: (d: number) => boolean) => edith.filter((c) => days(c.day)).flatMap((c) => c.call.turns.filter((t) => t.speaker === 'resident' && !t.interrupts));
+    const repairsPerWord = (ts: ReturnType<typeof replies>) => ts.reduce((n, t) => n + repairsIn(t.spoken), 0) / ts.reduce((n, t) => n + tokenize(t.text).length, 0);
+    const meanGap = (ts: ReturnType<typeof replies>) => ts.reduce((n, t) => n + t.gapBeforeMs, 0) / ts.length;
+    const [before, after] = [replies((d) => d < 28), replies((d) => d >= 30)];
+    expect(repairsPerWord(after)).toBeGreaterThan(2.5 * repairsPerWord(before));
+    expect(meanGap(after) / meanGap(before)).toBeGreaterThan(1.5);
   });
 });
 
