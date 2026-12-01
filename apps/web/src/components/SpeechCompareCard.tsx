@@ -161,25 +161,29 @@ function AnswerSide({
   const isPlaying = playing === key;
   const change = against ? answerTimeChange(against.responseMs, answer.responseMs) : null;
   return (
-    <div className={`speech-compare-side stack stack-s${change ? ` speech-side-${change.tone}` : ''}`}>
-      <p className="meta">
-        {label} · {formatDay(answer.at)}
-      </p>
-      <p>
-        <strong>{answer.answer}</strong>
-      </p>
-      {answer.responseMs !== undefined && (
+    <div className={`speech-compare-side${change ? ` speech-side-${change.tone}` : ''}`}>
+      <div className="speech-side-head">
         <p className="meta">
-          {answer.responseMs === null
-            ? 'Started answering before the question ended'
-            : `Started answering ${shortValue('responseLatencyMs', answer.responseMs)} after the question`}
+          {label} · {formatDay(answer.at)}
         </p>
-      )}
-      {change && (
-        <p className={`speech-answer-change speech-answer-${change.tone}`}>
-          <span aria-hidden="true">{change.tone === 'concern' ? '↑' : '↓'}</span> {change.text}
+        <p>
+          <strong>{answer.answer}</strong>
         </p>
-      )}
+      </div>
+      <div className="speech-side-timing">
+        {answer.responseMs !== undefined && (
+          <p className="meta">
+            {answer.responseMs === null
+              ? 'Started answering before the question ended'
+              : `Started answering ${shortValue('responseLatencyMs', answer.responseMs)} after the question`}
+          </p>
+        )}
+        {change && (
+          <p className={`speech-answer-change speech-answer-${change.tone}`}>
+            <span aria-hidden="true">{change.tone === 'concern' ? '↑' : '↓'}</span> {change.text}
+          </p>
+        )}
+      </div>
       <blockquote className="quote">
         <p className="line-clamp">“{answer.quote}”</p>
       </blockquote>
