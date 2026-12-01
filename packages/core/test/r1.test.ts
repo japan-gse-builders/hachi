@@ -292,6 +292,27 @@ describe('detectR1: brief symptoms that have passed', () => {
     expect(categories("It's probably nothing but my chest is tight")).toEqual(['chest_pain']);
   });
 
+  it('playing it down without the "but" is still a symptom', () => {
+    // Transcription often drops the "but" and the comma that would close the hedge's clause.
+    expect(categories("It's probably nothing my chest feels tight")).toEqual(['chest_pain']);
+    expect(categories('no big deal my chest hurts a bit')).toEqual(['chest_pain']);
+    expect(detectR1("It's probably nothing my chest feels tight")[0]).toMatchObject({ hedged: true, confidence: 0.7 });
+    // A denial is still a denial.
+    expect(categories('There is nothing wrong with my chest, it does not hurt')).toEqual([]);
+    expect(categories('My chest is not tight')).toEqual([]);
+  });
+
+  it('a heavy or numb arm is caught, but not a heavy leg or one that has been weak for years', () => {
+    expect(categories('my left arm is heavy')).toEqual(['stroke_signs']);
+    expect(categories("My arm's gone numb")).toEqual(['stroke_signs']);
+    expect(categories('my right hand feels dead')).toEqual(['stroke_signs']);
+    expect(categories("It's probably nothing, but my chest feels tight, and my left arm is heavy.")).toEqual(['chest_pain', 'stroke_signs']);
+    expect(categories('my leg feels heavy after the walk')).toEqual([]);
+    expect(categories("my arm isn't heavy any more")).toEqual([]);
+    expect(categories('my arm is heavy these days, it has been for years')).toEqual([]);
+    expect(categories('the shopping bag on my arm is heavy')).toEqual([]);
+  });
+
   it('chest pain that has eased is still caught', () => {
     expect(categories('My chest was tight earlier but it eased off')).toEqual(['chest_pain']);
   });
