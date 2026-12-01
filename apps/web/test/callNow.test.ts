@@ -35,4 +35,9 @@ describe('following a call staff asked for (issue #13)', () => {
     expect(callProgressLine(p({ status: 'completed', endedBy: 'silent_after_greeting' }), 'Maggie')).toContain('did not speak');
     expect(callProgressLine(p({ status: 'completed', endedBy: 'emergency' }), 'Maggie')).toContain('emergency');
   });
+
+  it('does not claim anyone joined an emergency call, and says when the resident is waiting for them', () => {
+    expect(callProgressLine(p({ status: 'in_progress', endedBy: 'emergency' }), 'Maggie')).toBe('Maggie may need help now. Hachi is phoning care staff and family to join the call.');
+    expect(callProgressLine(p({ status: 'completed', endedBy: 'emergency' }), 'Maggie')).not.toMatch(/put through|connected/);
+  });
 });
