@@ -211,14 +211,30 @@
 .speech-answer-change { margin: 0; font-weight: 700; }
 .speech-answer-concern { color: var(--danger-ink); }
 .speech-answer-better { color: var(--brand-strong); }
-.speech-side-concern { border-left: 4px solid var(--danger); padding-left: var(--space-3); }
-.speech-side-better { border-left: 4px solid var(--brand); padding-left: var(--space-3); }
+/* The two sides share their rows, so a line that only one side has (the "slower than usual" note)
+   makes the other side's row as tall instead of pushing its quote and Play button out of line. */
+.speech-compare-side {
+  display: grid;
+  grid-row: span 4;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  min-width: 0;
+  border-left: 4px solid var(--line);
+  padding-left: var(--space-3);
+}
+.speech-compare-side > * { min-width: 0; margin: 0; }
+.speech-compare-side > * + * { padding-top: var(--space-2); }
+.speech-compare-side > .speech-side-timing:empty { padding-top: 0; }
+.speech-side-head, .speech-side-timing { display: grid; gap: var(--space-1); align-content: start; }
+.speech-side-concern { border-left-color: var(--danger); }
+.speech-side-better { border-left-color: var(--brand); }
 @media (max-width: 560px) {
   .speech-change { grid-template-columns: minmax(0, 1fr); }
 }
 .speech-compare-pair { margin: 0; }
-.speech-compare-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.speech-compare-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-3); }
 .speech-compare-side blockquote { margin: 0; }
 @media (max-width: 560px) {
   .speech-compare-sides { grid-template-columns: minmax(0, 1fr); }
+  .speech-compare-side + .speech-compare-side { margin-top: var(--space-4); }
 }
