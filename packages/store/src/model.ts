@@ -281,6 +281,8 @@ export interface EmergencyLeg {
   to: string;
   providerCallId?: string;
   error?: string;
+  /** The error may clear up, so a retried transfer rings this leg again; otherwise it never does. */
+  retryable?: boolean;
 }
 
 export interface EmergencyState {
@@ -289,6 +291,8 @@ export interface EmergencyState {
   quote?: string;
   /** Outbound alert calls to family and staff who are offered to join the resident's call. */
   legs?: EmergencyLeg[];
+  /** The transfer has finished and rang nobody, so the hold message must not say help is being reached. */
+  nobodyRung?: boolean;
 }
 
 /**

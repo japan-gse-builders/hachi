@@ -46,7 +46,7 @@ describe('afterStream', () => {
     const { deps } = await setup({ emergency: EMERGENCY, conversation: { endedBy: 'emergency', at: NOW.toISOString() } });
     const xml = await afterStream(deps, IDS);
     expect(xml).toContain(`<Conference startConferenceOnEnter="false" endConferenceOnExit="true"`);
-    expect(xml).toContain(`waitUrl="${BASE_URL}/twilio/hold"`);
+    expect(xml).toContain(`waitUrl="${BASE_URL}/twilio/hold?residentId=res-1&amp;callId=2026-10-02-0"`);
     expect(xml).toContain(`>${conferenceName(IDS)}</Conference>`);
   });
 
@@ -128,11 +128,23 @@ describe('afterStream when the gateway is known to be broken', () => {
 });
 
 describe('holdTwiml', () => {
-  it('reassures the resident and loops', () => {
-    const { deps } = makeDeps();
-    const xml = holdTwiml(deps);
+  it('reassures the resident and loops', async () => {
+    const { deps } = await setup({ emergency: EMERGENCY });
+    const xml = await holdTwiml(deps, IDS);
+    expect(xml).toContain('We are contacting your family and care staff right now.');
     expect(xml).toContain('one one nine');
-    expect(xml).toContain(`<Redirect method="POST">${BASE_URL}/twilio/hold</Redirect>`);
+    expect(xml).toContain(`<Redirect method="POST">${BASE_URL}/twilio/hold?residentId=res-1&amp;callId=2026-10-02-0</Redirect>`);
+    expect(await holdTwiml(deps)).toContain(`<Redirect method="POST">${BASE_URL}/twilio/hold</Redirect>`);
+  });
+
+  it('stops saying help is being reached once nobody could be rung', async () => {
+    const { deps, store } = await setup({ emergency: EMERGENCY });
+    await store.updateResident('res-1', (r) => ({ ...r, family: undefined, staff: { ...r.staff, phone: r.phone } }));
+    await emergencyTransfer(deps, IDS);
+    const xml = await holdTwiml(deps, IDS);
+    expect(xml).toContain('We could not reach your family or care staff by phone.');
+    expect(xml).not.toContain('We are contacting');
+    expect(xml).toContain('one one nine');
   });
 });
 
@@ -188,11 +200,24 @@ describe('emergencyTransfer', () => {
   });
 
   it('records permanent failures without retrying', async () => {
-    const { deps, telephony } = await setup({ emergency: EMERGENCY });
+    const { deps, store, telephony } = await setup({ emergency: EMERGENCY });
     telephony.failWith(unverified());
     const r = await emergencyTransfer(deps, IDS);
     expect(r.outcome).toBe('placed');
     expect(r.outcome === 'placed' && r.legs.every((l) => l.error?.includes('unverified'))).toBe(true);
+    expect((await store.getCall('res-1', IDS.callId))!.emergency!.nobodyRung).toBe(true);
+  });
+
+  it('does not ring a leg that failed for good again when another leg is retried', async () => {
+    const { deps, store, telephony } = await setup({ emergency: EMERGENCY });
+    telephony.next = async (input) => Promise.reject(input.to === '+819000000002' ? unverified() : retryable());
+    expect((await emergencyTransfer(deps, IDS)).outcome).toBe('retry_later');
+    expect((await store.getCall('res-1', IDS.callId))!.emergency!.nobodyRung).toBeUndefined();
+    telephony.next = null;
+    expect((await emergencyTransfer(deps, IDS)).outcome).toBe('placed');
+    // Family once (refused for good), staff twice (the second time it went through).
+    expect(telephony.calls.map((c) => c.to)).toEqual(['+819000000002', '+81300000000', '+81300000000']);
+    expect((await store.getCall('res-1', IDS.callId))!.emergency!.nobodyRung).toBeUndefined();
   });
 });
 

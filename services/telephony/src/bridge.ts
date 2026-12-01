@@ -43,7 +43,7 @@ export async function afterStream(deps: CallDeps, ids: CallIds): Promise<string>
   if (call.emergency) {
     return (
       '<Response><Dial><Conference startConferenceOnEnter="false" endConferenceOnExit="true" beep="false" ' +
-      `waitUrl="${escapeXml(`${deps.config.publicBaseUrl}/twilio/hold`)}" waitMethod="POST">` +
+      `waitUrl="${escapeXml(`${deps.config.publicBaseUrl}/twilio/hold?${query(ids)}`)}" waitMethod="POST">` +
       `${escapeXml(conferenceName(ids))}</Conference></Dial></Response>`
     );
   }
@@ -90,14 +90,18 @@ export async function afterStream(deps: CallDeps, ids: CallIds): Promise<string>
   return `<Response>${say(deps, apology)}<Hangup/></Response>`;
 }
 
-/** Played to the resident while family or staff are being reached. */
-export function holdTwiml(deps: CallDeps): string {
-  return (
-    '<Response>' +
-    say(deps, 'We are contacting your family and care staff right now. Please stay on the line. If you can, call one one nine for an ambulance.') +
-    '<Pause length="15"/>' +
-    `<Redirect method="POST">${escapeXml(`${deps.config.publicBaseUrl}/twilio/hold`)}</Redirect></Response>`
-  );
+/**
+ * Played to the resident while family or staff are being reached. Read again on every loop, so once
+ * the transfer has found nobody it could ring, the resident stops being told that someone is coming.
+ * A wait URL may only play, say, pause and redirect, so the message changes rather than hanging up.
+ */
+export async function holdTwiml(deps: CallDeps, ids?: CallIds): Promise<string> {
+  const call = ids ? await deps.store.getCall(ids.residentId, ids.callId) : null;
+  const text = call?.emergency?.nobodyRung
+    ? 'We could not reach your family or care staff by phone. Please call one one nine for an ambulance now. Your care team can see what you told us.'
+    : 'We are contacting your family and care staff right now. Please stay on the line. If you can, call one one nine for an ambulance.';
+  const again = `${deps.config.publicBaseUrl}/twilio/hold${ids ? `?${query(ids)}` : ''}`;
+  return `<Response>${say(deps, text)}<Pause length="15"/><Redirect method="POST">${escapeXml(again)}</Redirect></Response>`;
 }
 
 export function emergencyTargets(r: Resident): Omit<EmergencyLeg, 'providerCallId' | 'error'>[] {
@@ -142,15 +146,20 @@ export async function emergencyTransfer(deps: CallDeps, ids: CallIds): Promise<T
   if (!resident || !call?.emergency) return { outcome: 'skipped', reason: 'no_emergency' };
   // A call only starts for a verified organization; this holds whatever else comes to create one.
   const org = resident.orgId ? await deps.store.getOrganization(resident.orgId) : null;
-  if (!mayContactPeople(org)) return { outcome: 'skipped', reason: 'organization_unverified' };
+  const nobody = async <T>(result: T): Promise<T> => {
+    await deps.store.updateCall(ids.residentId, ids.callId, (c) => (c.emergency ? { ...c, emergency: { ...c.emergency, nobodyRung: true } } : null));
+    return result;
+  };
+  if (!mayContactPeople(org)) return nobody({ outcome: 'skipped', reason: 'organization_unverified' } as const);
   const targets = emergencyTargets(resident);
-  if (!targets.length) return { outcome: 'skipped', reason: 'no_contacts' };
+  if (!targets.length) return nobody({ outcome: 'skipped', reason: 'no_contacts' } as const);
 
-  const placed = new Set((call.emergency.legs ?? []).filter((l) => l.providerCallId).map((l) => l.to));
+  // Rung already, or refused for good: a retry for another leg must not ring these again.
+  const settled = new Set((call.emergency.legs ?? []).filter((l) => l.providerCallId || (l.error && !l.retryable)).map((l) => l.to));
   let retry = false;
   const results = await Promise.all(
     targets
-      .filter((t) => !placed.has(t.to))
+      .filter((t) => !settled.has(t.to))
       .map(async (t): Promise<EmergencyLeg> => {
         // Kept as a leg, so staff can see who was not rung and why.
         if (!destinationAllowed(org, 'voice', t.to)) return { ...t, error: DEMO_LEG_REFUSED };
@@ -164,14 +173,16 @@ export async function emergencyTransfer(deps: CallDeps, ids: CallIds): Promise<T
           });
           return { ...t, providerCallId };
         } catch (err) {
-          if (!(err instanceof TelephonyError) || err.retryable) retry = true;
-          return { ...t, error: (err as Error).message };
+          const retryable = !(err instanceof TelephonyError) || err.retryable;
+          if (retryable) retry = true;
+          return { ...t, error: (err as Error).message, ...(retryable ? { retryable: true } : {}) };
         }
       }),
   );
   const updated = await deps.store.updateCall(ids.residentId, ids.callId, (c) => {
     const legs = [...(c.emergency!.legs ?? []).filter((l) => !results.some((r) => r.to === l.to)), ...results];
-    return { ...c, emergency: { ...c.emergency!, legs } };
+    const nobodyRung = !retry && !legs.some((l) => l.providerCallId);
+    return { ...c, emergency: { ...c.emergency!, legs, ...(nobodyRung ? { nobodyRung } : {}) } };
   });
   const legs = updated.emergency!.legs!;
   return retry ? { outcome: 'retry_later', legs } : { outcome: 'placed', legs };

@@ -62,11 +62,11 @@ export class FakeQueue implements TaskQueue {
 
 export class FakeTelephony implements TelephonyProvider {
   readonly calls: PlaceCallRequest[] = [];
-  next: (() => Promise<{ providerCallId: string }>) | null = null;
+  next: ((req: PlaceCallRequest) => Promise<{ providerCallId: string }>) | null = null;
 
   async placeCall(req: PlaceCallRequest): Promise<{ providerCallId: string }> {
     this.calls.push(req);
-    if (this.next) return this.next();
+    if (this.next) return this.next(req);
     return { providerCallId: `CA${String(this.calls.length).padStart(32, '0')}` };
   }
 
