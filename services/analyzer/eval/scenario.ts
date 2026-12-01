@@ -472,7 +472,7 @@ export function effectsFor(change: ChangeKind, s: number): Effects {
     // Every measure at once; fewer stock phrases and digressions than `vocabulary` and `drift`
     // alone, so a reply still says something.
     case 'all_four':
-      return { gapFactor: 1 + 0.85 * s, repairFactor: 1 + 2 * s, genericShare: 0.5 * s, offTopicShare: 0.35 * s };
+      return { gapFactor: 1 + 0.85 * s, repairFactor: 1 + 2 * s, genericShare: 0.7 * s, offTopicShare: 0.3 * s };
     case 'vocabulary':
       return { ...e, genericShare: 0.85 * s };
     case 'drift':
