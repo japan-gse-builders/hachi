@@ -105,8 +105,11 @@ export class FakeLive implements LiveConnector {
 export class FakeEmergency implements EmergencyRaiser {
   readonly raised: EmergencyInput[] = [];
   failures = 0;
+  /** When set, the record is not written until this resolves. */
+  gate?: Promise<void>;
 
   async raise(input: EmergencyInput): Promise<void> {
+    if (this.gate) await this.gate;
     if (this.failures > 0) {
       this.failures--;
       throw new Error('firestore unavailable');

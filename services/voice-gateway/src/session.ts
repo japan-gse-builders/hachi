@@ -21,6 +21,7 @@ import type { NoResponseReporter } from './noResponse.js';
 import {
   buildSystemInstruction,
   priorContext,
+  EMERGENCY_ALREADY_GUIDANCE,
   EMERGENCY_TOOL_GUIDANCE,
   emergencyCue,
   END_REFUSED_GUIDANCE,
@@ -82,6 +83,8 @@ export interface SessionTiming {
   endFallbackMs: number;
   /** After an emergency, close the stream even if the reassurance has not finished. */
   emergencyFallbackMs: number;
+  /** After the reassurance has played, how long the resident has to start saying when it began. */
+  emergencyAnswerMs: number;
   liveConnectAttempts: number;
   liveRetryDelayMs: number;
   /** Gemini sessions per media stream (first plus reconnects). */
@@ -93,7 +96,8 @@ export interface SessionTiming {
 const DEFAULT_TIMING: SessionTiming = {
   wrapUpLeadSec: 45,
   endFallbackMs: 15_000,
-  emergencyFallbackMs: 20_000,
+  emergencyFallbackMs: 35_000,
+  emergencyAnswerMs: 8_000,
   liveConnectAttempts: 3,
   liveRetryDelayMs: 300,
   maxLiveSessions: 3,
@@ -201,6 +205,17 @@ export class CallSession {
   private readonly turns: Turn[] = [];
 
   private emergency: 'none' | 'raising' | 'raised' | 'failed' = 'none';
+  /**
+   * Where Hachi is in telling the resident that help is coming: the reassurance, which ends by
+   * asking when it started, then the resident's answer, then Hachi's reply to it. The stream is only
+   * handed to the bridge once that is over (or the fallback runs out), so neither the reassurance
+   * nor the answer is cut off by the hold message.
+   */
+  private emergencyTalk: 'none' | 'reassuring' | 'awaiting_answer' | 'answered' | 'done' = 'none';
+  /** The mark after the reassurance; its echo means the resident has heard the question. */
+  private reassuranceMark?: string;
+  /** The current turn's first audio came after the emergency began, so it is about the emergency. */
+  private turnBeganInEmergency = false;
   private announced = false;
   private endReason?: ConversationEnd;
   private hangupMark?: string;
@@ -265,7 +280,7 @@ export class CallSession {
       case 'mark':
         return this.onMark(msg.mark?.name);
       case 'stop':
-        return this.finish('resident');
+        return this.finish(this.endReason ?? 'resident');
     }
   }
 
@@ -331,6 +346,8 @@ export class CallSession {
     } catch (err) {
       this.deps.log.warn({ ...this.ids, err: (err as Error).message }, 'could not load earlier calls');
     }
+    // The resident hung up (or the start timed out) while the reads above were in flight.
+    if (this.state !== 'waiting') return;
     this.state = 'active';
     this.deps.log.info({ ...this.ids, stream: this.streamNo }, 'media stream started');
 
@@ -515,9 +532,11 @@ export class CallSession {
         if (this.farewellTurns) this.onFarewellTurn();
         const name = `t${++this.markSeq}`;
         this.sendTwilio({ event: 'mark', streamSid: this.streamSid, mark: { name } });
-        if (this.endReason) this.hangupMark = name;
+        if (this.turnHadAudio && this.turnBeganInEmergency) this.onEmergencyTurn(name);
+        if (this.endReason && this.mayHangUp) this.hangupMark = name;
         else if (this.turnHadAudio) this.silenceMark = name;
         this.turnHadAudio = false;
+        this.turnBeganInEmergency = false;
       },
       toolCalls: (calls) => current() && calls.forEach((c) => this.onToolCall(c)),
       resumable: (handle) => {
@@ -594,6 +613,7 @@ export class CallSession {
     this.silenceMark = undefined;
     const mulaw = encodeMuLaw(this.down.process(pcm24k));
     if (!mulaw.length) return;
+    if (!this.turnHadAudio && this.emergencyTalk !== 'none') this.turnBeganInEmergency = true;
     this.turnHadAudio = true;
     this.sendTwilio({ event: 'media', streamSid: this.streamSid, media: { payload: mulaw.toString('base64') } });
     this.recorder.appendOutbound(mulaw);
@@ -606,7 +626,37 @@ export class CallSession {
       this.silenceMark = undefined;
       this.armSilence();
     }
+    if (typeof name === 'string' && name === this.reassuranceMark) this.onReassuranceHeard();
     if (this.endReason && typeof name === 'string' && name === this.hangupMark) await this.finish(this.endReason);
+  }
+
+  /** An emergency ending waits for the reassurance, the resident's answer and Hachi's reply. */
+  private get mayHangUp(): boolean {
+    return this.endReason !== 'emergency' || this.emergencyTalk === 'done';
+  }
+
+  /** A turn of Hachi's that began after the emergency did has finished; its own mark then hangs up. */
+  private onEmergencyTurn(mark: string): void {
+    if (this.emergencyTalk === 'reassuring') this.reassuranceMark = mark;
+    else if (this.emergencyTalk === 'answered') this.emergencyTalk = 'done';
+  }
+
+  private onReassuranceHeard(): void {
+    this.reassuranceMark = undefined;
+    if (this.emergencyTalk !== 'reassuring') return;
+    this.emergencyTalk = 'awaiting_answer';
+    this.timer(this.t.emergencyAnswerMs, () => {
+      if (this.emergencyTalk === 'awaiting_answer') this.emergencyTalkOver();
+    });
+  }
+
+  /** Nothing more to say before the bridge: hang up once whatever is playing has played. */
+  private emergencyTalkOver(): void {
+    this.emergencyTalk = 'done';
+    if (this.endReason !== 'emergency' || this.state !== 'active') return;
+    const name = `end${++this.markSeq}`;
+    this.hangupMark = name;
+    this.sendTwilio({ event: 'mark', streamSid: this.streamSid, mark: { name } });
   }
 
   private residentActivity(): void {
@@ -643,15 +693,29 @@ export class CallSession {
     this.residentActivity();
     if (this.turns[this.turns.length - 1]?.speaker !== 'resident') this.monitor.endTurn();
     const turn = this.appendTurn('resident', text);
+    if (this.emergencyTalk === 'awaiting_answer') this.emergencyTalk = 'answered';
     if (this.reopenable && (this.farewellTurns > 0 || this.endReason === 'agent')) {
       this.sinceGoodbye += ` ${text}`;
       if (!isClosingReply(this.sinceGoodbye)) this.reopen();
     }
     const [signal] = this.monitor.push(text, { startMs: turn.startMs, endMs: turn.endMs });
-    if (signal) {
+    // Already being raised (Gemini reported it first): a second cue would have Hachi say it all again.
+    if (signal && !this.emergencyActive) {
       this.live?.sendText(emergencyCue(this.name));
-      void this.raiseEmergency({ quote: signal.quote, category: signal.category, confidence: signal.confidence, startMs: turn.startMs, endMs: turn.endMs });
+      void this.raiseEmergency({ quote: signal.quote, category: signal.category, confidence: signal.confidence, startMs: this.spokenFromMs(turn), endMs: turn.endMs });
     }
+  }
+
+  /**
+   * Where the resident's turn starts in the recording, as near as the transcript can say. A turn is
+   * stamped when its words arrive, and the resident's often arrive only as they finish (1–15 s
+   * late, `analyzer/eval/live-transcript.ts`), so a quote played from there misses the words. They
+   * cannot have started before Hachi's turn ahead of them ended, so that is where the clip starts.
+   */
+  private spokenFromMs(turn: Turn): number {
+    const i = this.turns.indexOf(turn);
+    const before = i > 0 ? this.turns[i - 1] : this.previousTurns.at(-1);
+    return before?.speaker === 'agent' ? Math.min(before.endMs, turn.startMs) : turn.startMs;
   }
 
   /** The resident's latest words, what Hachi said just before them, and what Hachi has said since. */
@@ -772,10 +836,12 @@ export class CallSession {
     if (call.name === 'report_emergency') {
       const quote = typeof call.args.quote === 'string' && call.args.quote.trim() ? call.args.quote.trim() : 'Reported by Hachi during the call';
       const symptom = typeof call.args.symptom === 'string' ? call.args.symptom : undefined;
-      const already = this.emergencyActive;
-      live?.respondToTool(call, { status: 'ok', retryable: false, message: already ? 'Help is already being contacted.' : EMERGENCY_TOOL_GUIDANCE }, 'INTERRUPT');
+      // Interrupting here would cut off the reassurance the first report (or the R1 cue) started.
+      if (this.emergencyActive) return void live?.respondToTool(call, { status: 'ok', retryable: false, message: EMERGENCY_ALREADY_GUIDANCE }, 'WHEN_IDLE');
+      live?.respondToTool(call, { status: 'ok', retryable: false, message: EMERGENCY_TOOL_GUIDANCE }, 'INTERRUPT');
       const now = this.clockMs();
-      void this.raiseEmergency({ quote, category: 'reported_by_agent', confidence: 0.8, symptom, startMs: now, endMs: now });
+      const said = this.turns.findLast((t) => t.speaker === 'resident');
+      void this.raiseEmergency({ quote, category: 'reported_by_agent', confidence: 0.8, symptom, startMs: said ? this.spokenFromMs(said) : now, endMs: now });
       return;
     }
     live?.respondToTool(call, { status: 'error', retryable: false, message: `Unknown tool ${call.name}. Do not call it again.` }, 'SILENT');
@@ -784,6 +850,15 @@ export class CallSession {
   private async raiseEmergency(input: Omit<EmergencyInput, 'resident' | 'callId'>): Promise<void> {
     if (this.emergencyActive || !this.resident || !this.ids) return;
     this.emergency = 'raising';
+    this.emergencyTalk = 'reassuring';
+    // A goodbye or time limit already on its way out must not hang up before the record exists:
+    // without it the telephony service has nothing to bridge.
+    const interrupted = this.endReason && REPLACEABLE_END.has(this.endReason) ? this.endReason : undefined;
+    if (interrupted) {
+      this.endReason = undefined;
+      this.hangupMark = undefined;
+      this.endGeneration++;
+    }
     // Announced from here rather than once it succeeds, and kept until the call is over even if
     // recording it fails: the resident has already said the thing, and that is what makes this a
     // bad moment for the process to go and open sessions of its own.
@@ -804,9 +879,25 @@ export class CallSession {
     if (this.emergency !== 'raised') {
       // Without the record the telephony service cannot bridge; keep the resident talking to Hachi.
       this.emergency = 'failed';
+      this.emergencyTalk = 'none';
+      this.reassuranceMark = undefined;
+      if (interrupted) this.requestEnd(interrupted);
       return;
     }
-    this.requestEnd('emergency', this.t.emergencyFallbackMs);
+    this.endForEmergency();
+  }
+
+  /** Hands the stream to the bridge once Hachi has finished telling the resident (`emergencyTalk`). */
+  private endForEmergency(): void {
+    if (this.state !== 'active' || (this.endReason && !REPLACEABLE_END.has(this.endReason))) return;
+    this.clearSilence();
+    this.endReason = 'emergency';
+    this.hangupMark = undefined;
+    const generation = ++this.endGeneration;
+    this.timer(this.t.emergencyFallbackMs, () => {
+      if (generation === this.endGeneration && this.endReason) void this.finish(this.endReason);
+    });
+    if (this.emergencyTalk === 'done') this.emergencyTalkOver();
   }
 
   /** Ends after the current speech has played (Twilio echoes the mark), or after a fallback delay. */
@@ -883,6 +974,9 @@ export class CallSession {
         this.deps.log.error({ ...ids, err: (err as Error).message }, 'failed to flag the unanswered checks');
       }
     }
+    // Closed before the analysis is queued: on an emergency the resident waits in silence until
+    // Twilio hears the stream has ended and starts the hold message.
+    this.socket.close();
     if (saved && this.deps.analysis) {
       try {
         await this.deps.analysis.request(ids.residentId, ids.callId, `s${this.streamNo}`);
@@ -890,7 +984,6 @@ export class CallSession {
         this.deps.log.error({ ...ids, err: (err as Error).message }, 'failed to queue analysis');
       }
     }
-    this.socket.close();
     this.deps.log.info({ ...ids, reason, turns: transcript.length, endChecks: this.endChecks }, 'conversation ended');
     // Kept apart from the line above because it is about the transport rather than about the call.
     // One is read when asking what happened to a resident, the other when asking whether resumption

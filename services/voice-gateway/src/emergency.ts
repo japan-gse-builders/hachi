@@ -1,6 +1,6 @@
 import { requestDelivery, type TaskQueue } from '@hachi/cloud';
 import type { Detection, R1Category } from '@hachi/core';
-import { recordDetections, type Resident, type Store } from '@hachi/store';
+import { recordDetections, type OutboxEntry, type Resident, type Store } from '@hachi/store';
 
 export const EMERGENCY_TRANSFER_PATH = '/tasks/emergency-transfer';
 
@@ -89,28 +89,36 @@ export class EmergencyService implements EmergencyRaiser {
 
   async raise(i: EmergencyInput): Promise<void> {
     const { store, queue, now, newId, appBaseUrl } = this.deps;
-    const at = now().toISOString();
-    const detection: Detection = {
-      residentId: i.resident.id,
-      rule: 'R1',
-      urgency: 'emergency',
-      confidence: i.confidence,
-      summary: emergencySummary(i),
-      evidence: [{ callId: i.callId, quote: i.quote, ...(i.startMs !== undefined ? { startMs: i.startMs } : {}), ...(i.endMs !== undefined ? { endMs: i.endMs } : {}) }],
-      detectedAt: at,
-    };
-    const { changes, outbox } = await recordDetections(store, i.resident, [detection], {
-      now: now(),
-      newId,
-      appBaseUrl,
-      locale: 'en',
-      // The bridge itself phones family and staff.
-      skipChannels: ['voice'],
-    });
-    const caseId = changes[0]!.caseId;
-    await store.updateCall(i.resident.id, i.callId, (c) => c.emergency ? null : ({
-      ...c, emergency: { at, caseId, ...(c.mediaExpiredAt ? {} : { quote: i.quote }) },
-    }));
+    // A retry after a later step failed: the detection is on the case already, so it is not added twice.
+    const recorded = (await store.getCall(i.resident.id, i.callId))?.emergency;
+    let caseId = recorded?.caseId;
+    let outbox: OutboxEntry[] = [];
+    if (!caseId) {
+      const at = now().toISOString();
+      const detection: Detection = {
+        residentId: i.resident.id,
+        rule: 'R1',
+        urgency: 'emergency',
+        confidence: i.confidence,
+        summary: emergencySummary(i),
+        evidence: [{ callId: i.callId, quote: i.quote, ...(i.startMs !== undefined ? { startMs: i.startMs } : {}), ...(i.endMs !== undefined ? { endMs: i.endMs } : {}) }],
+        detectedAt: at,
+      };
+      const result = await recordDetections(store, i.resident, [detection], {
+        now: now(),
+        newId,
+        appBaseUrl,
+        locale: 'en',
+        // The bridge itself phones family and staff.
+        skipChannels: ['voice'],
+      });
+      outbox = result.outbox;
+      const newCaseId = result.changes[0]!.caseId;
+      caseId = newCaseId;
+      await store.updateCall(i.resident.id, i.callId, (c) => c.emergency ? null : ({
+        ...c, emergency: { at, caseId: newCaseId, ...(c.mediaExpiredAt ? {} : { quote: i.quote }) },
+      }));
+    }
     await queue.enqueue({
       name: `emergency-${i.resident.id}-${i.callId}`,
       path: EMERGENCY_TRANSFER_PATH,
