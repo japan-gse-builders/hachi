@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { apiBlob, ApiError } from '../api';
 import { useAuth } from '../auth';
-import { formatDay, shortValue } from '../speech';
+import { answerTimeChange, describeChange, formatDay, shortValue } from '../speech';
 import type { ComparedAnswer, SpeechComparison } from '../types';
 import { expiredMediaLabel } from './RecordingPlayer';
 
@@ -81,16 +81,30 @@ export function SpeechCompareCard({ residentId, comparison, name = 'them' }: { r
     <section className="stack case-speech-compare" aria-labelledby={headingId}>
       <h3 id={headingId}>Earlier calls and recent calls</h3>
       {comparison.changes.length > 0 ? (
+        <>
+        <p className="meta">What changed: the bold figure is {recentLabel}, against the usual figure. Red marks a move in the direction that calls for a closer look, green a move the other way; each row also says so in words.</p>
         <ul className="speech-compare-changes" aria-label="What changed">
-          {comparison.changes.map((c) => (
-            <li key={c.feature}>
-              <strong>{c.label}</strong>{' '}
-              <span className="meta">
-                usual {shortValue(c.feature, c.baselineMean)}, {recentLabel} {shortValue(c.feature, c.recentMean)}
-              </span>
-            </li>
-          ))}
+          {comparison.changes.map((c) => {
+            const v = describeChange(c);
+            return (
+              <li key={c.feature} className={`speech-change speech-change-${v.tone}`}>
+                <strong>{c.label}</strong>
+                <span className="speech-change-values">
+                  <span className="meta">usual {shortValue(c.feature, c.baselineMean)}</span>
+                  <span aria-hidden="true">→</span>
+                  <span className="speech-change-recent" title={recentLabel}>
+                    {shortValue(c.feature, c.recentMean)}
+                  </span>
+                </span>
+                <span className="speech-change-badge">
+                  <span aria-hidden="true">{v.arrow}</span> {v.words}
+                  {v.percent && ` (${v.percent})`}
+                </span>
+              </li>
+            );
+          })}
         </ul>
+        </>
       ) : (
         <p className="meta">This detection has no record of which speech features changed.</p>
       )}
@@ -109,7 +123,7 @@ export function SpeechCompareCard({ residentId, comparison, name = 'them' }: { r
           </figcaption>
           <div className="speech-compare-sides">
             <AnswerSide label={q.usualFromBaseline ? 'Usual' : 'Earlier'} answer={q.usual} playing={playing} busy={busy} onPlay={play} />
-            <AnswerSide label="Recent" answer={q.recent} playing={playing} busy={busy} onPlay={play} />
+            <AnswerSide label="Recent" answer={q.recent} against={q.usual} playing={playing} busy={busy} onPlay={play} />
           </div>
         </figure>
       ))}
@@ -130,20 +144,24 @@ export function SpeechCompareCard({ residentId, comparison, name = 'them' }: { r
 function AnswerSide({
   label,
   answer,
+  against,
   playing,
   busy,
   onPlay,
 }: {
   label: string;
   answer: ComparedAnswer;
+  /** The answer this one is compared with; set only on the recent side. */
+  against?: ComparedAnswer;
   playing: string | null;
   busy: string | null;
   onPlay: (a: ComparedAnswer) => Promise<void>;
 }) {
   const key = answerKey(answer);
   const isPlaying = playing === key;
+  const change = against ? answerTimeChange(against.responseMs, answer.responseMs) : null;
   return (
-    <div className="speech-compare-side stack stack-s">
+    <div className={`speech-compare-side stack stack-s${change ? ` speech-side-${change.tone}` : ''}`}>
       <p className="meta">
         {label} · {formatDay(answer.at)}
       </p>
@@ -155,6 +173,11 @@ function AnswerSide({
           {answer.responseMs === null
             ? 'Started answering before the question ended'
             : `Started answering ${shortValue('responseLatencyMs', answer.responseMs)} after the question`}
+        </p>
+      )}
+      {change && (
+        <p className={`speech-answer-change speech-answer-${change.tone}`}>
+          <span aria-hidden="true">{change.tone === 'concern' ? '↑' : '↓'}</span> {change.text}
         </p>
       )}
       <blockquote className="quote">
