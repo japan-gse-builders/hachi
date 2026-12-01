@@ -58,6 +58,8 @@ export interface ScriptedTurn {
   gapBeforeMs: number;
   /** Starts over the end of the previous turn and cuts it off (`gapBeforeMs` is negative). */
   interrupts?: boolean;
+  /** Overrides the person's speaking rate for this turn. */
+  speakingRate?: number;
 }
 
 export interface ScriptedCall {
@@ -120,7 +122,7 @@ export function gaussian(r: Rng): number {
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r());
 }
 
-function poisson(r: Rng, mean: number): number {
+export function poisson(r: Rng, mean: number): number {
   const limit = Math.exp(-mean);
   let k = 0;
   let p = r();
@@ -410,7 +412,7 @@ const OFF_TOPIC = [
 
 const COLD = ['I have caught a bit of a cold, my throat is sore and my nose is all blocked up.', 'Sorry if I sound croaky, it is this cold.'];
 
-const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const TIMES = ['morning', 'afternoon', 'evening'];
 
 /** Words a self-correction can swap ("on Tuesday, no, Wednesday"). */

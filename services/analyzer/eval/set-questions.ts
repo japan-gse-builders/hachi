@@ -2,12 +2,14 @@
  * The day's set questions for a SYNTHETIC demo call, so the case page has answers to compare (F02).
  * Hachi asks them as the voice gateway is told to: in the item's own words, then the answers read
  * out. A stable person mostly gives the same answer, but not in the same words: sometimes plainly,
- * sometimes around it, after a story, after asking Hachi to say it again, or talking over the end of
- * the question. Some replies settle nothing, and a sensitive question is sometimes declined, which
- * the review must leave out. Each asked question comes back with where its real answer is, so the
- * clips the analyzer cuts can be checked against it.
+ * sometimes around it, after one of their stories, after asking Hachi to say it again, or talking
+ * over the end of the question, and always in their own way of speaking (`elder-speech.ts`). Some
+ * replies settle nothing, and a sensitive question is sometimes declined, which the review must
+ * leave out. Each asked question comes back with where its real answer is, so the clips the
+ * analyzer cuts can be checked against it.
  */
 import { CYCLE_DAYS, type AnswerClip, type ItemAnswer, type ScreenItem, type Turn } from '@hachi/core';
+import { Voice, type Said } from './elder-speech.js';
 import { effectsFor, fill, hashSeed, rng, type PersonProfile, type Rng, type ScriptedCall, type ScriptedTurn } from './scenario.js';
 
 interface Reply {
@@ -22,58 +24,58 @@ interface Reply {
 export const REPLIES: Record<string, Reply> = {
   'uls3.companionship': {
     option: 0,
-    say: ['I have plenty of company. {friend} pops round most days.', 'I am rarely short of company, my {rel} rings me every Sunday.', 'There is always someone about, {friend} or my {rel} on the phone.'],
-    alt: { option: 1, say: ['Some of the time, I suppose, in the evenings when it is quiet.', 'Now and then. Some of the time, when the evenings are long.'] },
+    say: ['I’ve plenty of company. {friend} pops round most days for a natter.', 'I’m rarely short of company, my {rel} rings every Sunday without fail.', 'There’s always someone about, {friend}, or my {rel} on the phone.'],
+    alt: { option: 1, say: ['Some of the time, I suppose, in the evenings when it’s quiet.', 'Now and then. Some of the time, when the evenings drag a bit.'] },
   },
-  'kcl.out_weekly': { option: 0, say: ['I am out most days, I walk down to {place} in the {time}.', 'I could not stay in all week. I go to {place} with {friend}.', 'I pop out to {place} nearly every day for a bit of fresh air.'] },
+  'kcl.out_weekly': { option: 0, say: ['I’m out most days, I walk down to {place} in the {time}.', 'I couldn’t stay in all week, I’d go potty. I go to {place} with {friend}.', 'I pop out to {place} nearly every day, for a bit of fresh air.'] },
   'uls3.left_out': {
     option: 0,
-    say: ['People always include me. {friend} asks me along to everything.', 'Everyone here is very kind, there is not much chance of that.', 'I am usually in the thick of things at the community centre.'],
-    alt: { option: 1, say: ['Some of the time, if I am honest, when the others go out without me.', 'Now and then. Some of the time, when nobody thinks to ask me along.'] },
+    say: ['People are very good at including me. {friend} asks me along to everything.', 'Everyone here’s very kind, there’s not much chance of that.', 'I’m usually in the thick of things at the community centre.'],
+    alt: { option: 1, say: ['Some of the time, if I’m honest, when the others go off without me.', 'Now and then. Some of the time, when nobody thinks to ask me along.'] },
   },
-  'kcl.chewing': { option: 1, say: ['My teeth are still good, I can eat anything I like.', 'I had {dinner} last night and managed it perfectly well.', 'I can still manage a good crusty loaf and an apple.'] },
+  'kcl.chewing': { option: 1, say: ['My teeth are still pretty good, I can eat anything I fancy.', 'I had {dinner} last night and managed it perfectly well.', 'I can still manage a good crusty loaf and an apple.'] },
   'uls3.isolated': {
     option: 0,
-    say: ['I keep busy with {hobby}, and I see {friend} most weeks.', 'I do not feel cut off at all, my {rel} rings me.', 'There is always someone to talk to, I am not on my own much.'],
-    alt: { option: 1, say: ['Some of the time, when the weather keeps me indoors.', 'Some of the time, I would say, on the days nobody rings.'] },
+    say: ['I keep busy with {hobby}, and I see {friend} most weeks.', 'I don’t feel cut off at all, my {rel} rings me.', 'There’s always someone to talk to, I’m not on my own much.'],
+    alt: { option: 1, say: ['Some of the time, when the weather keeps me in.', 'Some of the time, I’d say, on the days nobody rings.'] },
   },
-  'kcl.choking': { option: 1, say: ['Tea and soup go down perfectly well.', 'I drink slowly, and it has always been fine.', 'Everything goes down fine, even a hot cup of tea.'] },
+  'kcl.choking': { option: 1, say: ['Tea and soup go down perfectly well.', 'I drink slowly, I always have, and it’s been fine.', 'Everything goes down fine, even a hot cup of tea.'] },
   'phq2.interest': {
     option: 0,
-    say: ['I still enjoy {hobby} very much.', 'I look forward to my days, there is always something to do.', 'I have been enjoying {hobby}, I lose track of the time.'],
-    alt: { option: 1, say: ['Several days, I suppose. I did not feel like doing much at the start of the week.'] },
+    say: ['I still enjoy {hobby} ever so much.', 'I look forward to my days, there’s always something to do.', 'I’ve been enjoying {hobby}, I lose all track of the time.'],
+    alt: { option: 1, say: ['Several days, I suppose. I didn’t feel like doing much at the start of the week.'] },
   },
-  'kcl.out_less': { option: 1, say: ['It is about the same as last year, I still go to {place} every week.', 'I go out just as much as I used to.', 'If anything I go out a little more since the weather turned nice.'] },
+  'kcl.out_less': { option: 1, say: ['It’s about the same as last year, I still go to {place} every week.', 'I go out just as much as I ever did.', 'If anything I go out a bit more, now the weather’s turned.'] },
   'phq2.down': {
     option: 0,
-    say: ['I have been in quite good spirits.', 'I feel fine in myself, thank you.', 'I have been quite cheerful, the sun has been out.'],
-    alt: { option: 1, say: ['Several days, I would say. I was a bit low after my {rel} said they could not visit.'] },
+    say: ['I’ve been in quite good spirits.', 'I feel fine in myself, thank you.', 'I’ve been quite cheerful, the sun’s been out.'],
+    alt: { option: 1, say: ['Several days, I’d say. I was a bit low after my {rel} said they couldn’t come.'] },
   },
   'kcl.dry_mouth': {
     option: 1,
-    say: ['My mouth is fine, I keep a glass of water by the kettle.', 'It has never bothered me.', 'My mouth feels perfectly normal.'],
-    alt: { option: 0, say: ['Yes, a little, especially in the mornings.', 'Yes, it does a bit. I keep sipping water all day.'] },
+    say: ['My mouth’s fine, I keep a glass of water by the kettle.', 'It’s never bothered me.', 'My mouth feels perfectly normal.'],
+    alt: { option: 0, say: ['Yes, a little, first thing in the morning especially.', 'Yes, it does a bit. I keep sipping water all day.'] },
   },
-  'frail.resistance': { option: 1, say: ['I manage the stairs to my flat without stopping.', 'I walk up the steps at {place} without a rest.', 'I go up the stairs at {place} without stopping, slowly but surely.'] },
-  'kcl.repeating': { option: 1, say: ['Nobody has said that to me. I keep a little diary as well.', 'My memory is still quite good, I think.', 'Nobody has mentioned anything like that.'] },
-  'frail.ambulation': { option: 1, say: ['I walk to {place} and back on my own.', 'I can walk a long way, I go to {place} most days.', 'I walk all the way to {place} and back, it takes about half an hour.'] },
-  'kcl.date': { option: 1, say: ['I always know the date, I cross the days off on the calendar in the kitchen.', 'The newspaper comes every morning, so I always know what day it is.', 'I always know what day it is, I keep a calendar by the phone.'] },
-  'frail.fatigue': { option: 1, say: ['Only after a long walk.', 'I sleep well, so I am not often tired.', 'Just now and then, after a busy day.'] },
+  'frail.resistance': { option: 1, say: ['I manage the stairs up to my flat without stopping.', 'I walk up the steps at {place} without a rest.', 'I go up the stairs at {place} without stopping, slowly but surely.'] },
+  'kcl.repeating': { option: 1, say: ['Nobody’s said that to me. I keep a little diary as well.', 'My memory’s still quite good, I think.', 'Nobody’s mentioned anything like that.'] },
+  'frail.ambulation': { option: 1, say: ['I walk to {place} and back on my own.', 'I can still walk a fair way, I go to {place} most days.', 'I walk all the way to {place} and back, it takes about half an hour.'] },
+  'kcl.date': { option: 1, say: ['I always know the date, I cross the days off on the calendar in the kitchen.', 'The paper comes every morning, so I always know what day it is.', 'I always know what day it is, I keep a calendar by the phone.'] },
+  'frail.fatigue': { option: 1, say: ['Only after a long walk.', 'I sleep well, so I’m not often tired.', 'Just now and then, after a busy day.'] },
   'kcl.phone': { option: 0, say: ['I look the numbers up in my little book and ring them myself.', 'I rang the clinic myself on {day}.', 'I ring people myself, I know most of the numbers by heart.'] },
-  'kcl.weight_loss': { option: 1, say: ['My weight has stayed about the same.', 'I eat well, my clothes still fit the same.', 'I weighed myself at the clinic and it was the same as before.'] },
+  'kcl.weight_loss': { option: 1, say: ['My weight’s stayed about the same.', 'I eat well, my clothes still fit the same.', 'I was weighed at the clinic and it was the same as before.'] },
   'kcl.shopping': { option: 0, say: ['I do my own shopping at the supermarket near {place}.', 'I go to the shops myself every few days.', 'I get my own groceries, I like choosing the vegetables myself.'] },
-  'steadi.fall_year': { option: 1, say: ['I am careful on the steps, I have not had a tumble.', 'Not once this year, touch wood.', 'I have kept on my feet all year.'] },
+  'steadi.fall_year': { option: 1, say: ['I’m careful on the steps, I haven’t had a tumble.', 'Not once this year, touch wood.', 'I’ve kept on my feet all year.'] },
   'kcl.transport': { option: 0, say: ['I take the bus on my own to go to {place}.', 'I go on the train by myself when I need to.', 'I hop on the bus by myself whenever I need to.'] },
   'steadi.fall_fear': {
     option: 1,
-    say: ['I feel steady on my feet.', 'I take my time, so it does not worry me.', 'It does not really cross my mind.'],
+    say: ['I feel steady enough on my feet.', 'I take my time, so it doesn’t worry me.', 'It doesn’t really cross my mind.'],
     alt: { option: 0, say: ['Yes, a little, since the winter. I hold the rail on the stairs.', 'Yes, I do worry about it, especially on wet days.'] },
   },
-  'kcl.banking': { option: 0, say: ['I go to the post office myself and manage my own money.', 'I have always done my own banking.', 'I sort out my own money, I go to the post office on {day}s.'] },
-  'steadi.unsteady': { option: 1, say: ['I feel quite steady when I walk.', 'I am fine on my feet.', 'I am steady enough, I walk to {place} without any trouble.'] },
-  'kcl.visit_friends': { option: 0, say: ['I go round to see {friend} for tea most weeks.', 'I visit {friend} at home on {day}s.', 'I pop round to see {friend} for a cup of tea now and then.'] },
-  'steadi.chair': { option: 1, say: ['I can stand up without using my hands.', 'I get up from my chair quite easily.', 'I just get up, I do not need my hands.'] },
-  'kcl.advise': { option: 0, say: ['My {rel} often asks me what I think.', '{friend} comes to me for advice about the garden.', 'People often ask me what I think, my {rel} especially.'] },
+  'kcl.banking': { option: 0, say: ['I go to the post office myself and manage my own money.', 'I’ve always done my own banking.', 'I sort out my own money, I go to the post office on {day}s.'] },
+  'steadi.unsteady': { option: 1, say: ['I feel quite steady when I walk.', 'I’m fine on my feet.', 'I’m steady enough, I walk to {place} without any trouble.'] },
+  'kcl.visit_friends': { option: 0, say: ['I go round to see {friend} for tea most weeks.', 'I visit {friend} at home on {day}s.', 'I pop round to see {friend} for a cuppa now and then.'] },
+  'steadi.chair': { option: 1, say: ['I can stand up without using my hands.', 'I get up out of my chair quite easily.', 'I just get up, I don’t need my hands.'] },
+  'kcl.advise': { option: 0, say: ['My {rel} often asks me what I think.', '{friend} comes to me for advice about the garden.', 'People often ask what I think, my {rel} especially.'] },
 };
 
 /** How a reply opens when it names the answer outright. */
@@ -89,20 +91,18 @@ const LEADS: Record<string, string> = {
 
 /** Unsure, but still one of the answers. */
 const HEDGES: Record<string, string[]> = {
-  Yes: ['I suppose so, yes.', 'Mostly, yes, I would say so.'],
-  No: ['Mm, I do not think so, no.', 'Not really, no.'],
-  'Hardly ever or never': ['Hardly ever, I would say.', 'Oh, hardly ever, really.'],
+  Yes: ['I suppose so, yes.', 'Mostly, yes, I’d say so.'],
+  No: ['Hmm, I don’t think so, no.', 'Not really, no.'],
+  'Hardly ever or never': ['Hardly ever, I’d say.', 'Oh, hardly ever, really.'],
   'Some of the time': ['Some of the time, I suppose.'],
-  'Not at all': ['No, not really at all.', 'Not at all, I do not think.'],
+  'Not at all': ['No, not really at all.', 'Not at all, I don’t think.'],
   'Several days': ['A few days, maybe. Several days.'],
   'None or some of the time': ['Only some of the time, I think.'],
 };
 
 /** Replies that settle nothing, so no answer should be recorded. */
-const UNSETTLED = ['Oh, it depends on the day, really.', 'Well, that is hard to say.', 'Hmm, I have never really thought about it.'];
-const DECLINES = ['I would rather not go into that, if you do not mind.', 'Oh, let us not talk about that today.'];
-const ASIDES = ['Oh, that reminds me, {friend} was asking me something like that last week.', 'Funny you should ask, my {rel} and I were talking about that on {day}.'];
-const PARDONS = ['Sorry, could you say that again?', 'Pardon? The line went a bit faint.'];
+const UNSETTLED = ['Oh, it depends on the day, really.', 'Well, that’s a hard one to say.', 'Hmm, I’ve never really thought about it.', 'Ooh, I couldn’t tell you, one way or the other.'];
+const DECLINES = ['I’d rather not go into that, if you don’t mind.', 'Oh, let’s not talk about that today.'];
 const ACKS = ['Thank you.', 'Lovely, thank you.', 'I see.', 'Thank you for telling me.'];
 
 export type ReplyKind = 'plain' | 'around' | 'hedged' | 'aside' | 'pardon' | 'unsettled' | 'declined';
@@ -162,11 +162,13 @@ function drawKind(r: Rng, item: ScreenItem): ReplyKind {
 
 /**
  * Inserts the call's set questions before Hachi says goodbye. Each reply comes after the person's
- * own typical pause in that call, so a slower or more hesitant call stays one.
+ * own typical pause in that call, so a slower or more hesitant call stays one, and is said in the
+ * person's own way (`Voice`).
  */
 export function withSetQuestions(seed: number, call: ScriptedCall, p: PersonProfile, items: readonly ScreenItem[]): { call: ScriptedCall; asked: AskedItem[] } {
   if (!items.length) return { call, asked: [] };
   const r = rng(hashSeed(seed, call.id, 'set-questions'));
+  const voice = new Voice(seed, call, p, 'set-questions');
   const gaps = call.turns.filter((t) => t.speaker === 'resident').map((t) => t.gapBeforeMs).sort((a, b) => a - b);
   const typicalGap = gaps[Math.floor(gaps.length / 2)] ?? p.gapMs;
   const pause = () => Math.round(typicalGap * Math.exp(0.1 * (r() * 2 - 1)));
@@ -175,8 +177,7 @@ export function withSetQuestions(seed: number, call: ScriptedCall, p: PersonProf
   const turns: ScriptedTurn[] = call.turns.slice(0, closing);
   const asked: AskedItem[] = [];
   const agent = (text: string) => turns.push({ speaker: 'agent', text, spoken: text, gapBeforeMs: 600 + Math.floor(r() * 400) });
-  const resident = (text: string, gapBeforeMs = pause(), interrupts = false) =>
-    turns.push({ speaker: 'resident', text, spoken: withRepairs(r, text, repairs), gapBeforeMs, ...(interrupts ? { interrupts } : {}) });
+  const resident = (said: Said, gapBeforeMs = pause(), interrupts = false) => turns.push({ speaker: 'resident', ...said, gapBeforeMs, ...(interrupts ? { interrupts } : {}) });
 
   items.forEach((item, i) => {
     const reply = REPLIES[item.id];
@@ -191,22 +192,25 @@ export function withSetQuestions(seed: number, call: ScriptedCall, p: PersonProf
     const round = Math.floor(call.day / CYCLE_DAYS) + hashSeed(p.id, item.id);
     const said = reply.say[round % reply.say.length]!;
     const told = option === null ? '' : alt ? fill(r, reply.alt!.say[round % reply.alt!.say.length]!, p) : fill(r, `${LEADS[label]} ${followOn(said)}`, p);
+    // A story they come back to before answering, or the answer as it is if they have told them all.
+    const story = kind === 'aside' ? voice.story() : null;
     const text = {
       plain: told,
       around: alt ? told : fill(r, said, p),
       hedged: pick(r, HEDGES[label] ?? [told]),
-      aside: `${fill(r, pick(r, ASIDES), p)} Anyway, ${followOn(told)}`,
+      aside: story ? `${story.story} ${voice.after(story.back, told)}` : told,
       pardon: told,
       unsettled: pick(r, UNSETTLED),
       declined: pick(r, DECLINES),
     }[kind];
     if (kind === 'pardon') {
-      resident(pick(r, PARDONS));
+      resident(voice.say(voice.pardon(), undefined, { open: false, closer: 0, tag: false }));
       agent(`Of course. ${askItem(item)}`);
     }
     // Only a yes-or-no question is short enough to answer before Hachi has finished asking it.
     const bargedIn = (kind === 'plain' || kind === 'hedged') && item.options.length === 2 && r() < 0.2;
-    resident(text, bargedIn ? -Math.round(300 + r() * 700) : pause(), bargedIn);
+    const answer = voice.say(text, withRepairs(r, text, repairs), { closer: settles ? 0.1 : 0 });
+    resident(answer, bargedIn ? -Math.round(300 + r() * 700) : pause(), bargedIn);
     asked.push({ itemId: item.id, kind, option, alt, bargedIn, turn: turns.length - 1 });
   });
   return { call: { ...call, turns: [...turns, call.turns[closing]!] }, asked };

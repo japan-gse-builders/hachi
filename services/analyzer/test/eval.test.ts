@@ -14,10 +14,20 @@ import {
   rng,
   SERVICE_STARTED_AT,
 } from '../eval/scenario.js';
+import { contract, HABITS, heard, MAX_PAUSE_MS, withElderSpeech } from '../eval/elder-speech.js';
 import { asLiveTranscript } from '../eval/live-transcript.js';
 import { askItem, checkAnswers, describeCheck, REPLIES, withSetQuestions, type AskedItem } from '../eval/set-questions.js';
+import { pauseMark, synthesisInput, withoutPauses } from '../eval/tts.js';
 
 const RATE = 8000;
+
+/** Cut-off words ("vi- visiting") and immediate repeats ("the the") in what is said. */
+function repairsIn(spoken: string): number {
+  const words = withoutPauses(spoken).toLowerCase().split(/\s+/);
+  return words.filter((w, i) => w.endsWith('-') || (i > 0 && w.replace(/[,.]$/, '') === words[i - 1])).length;
+}
+
+const pausesIn = (spoken: string) => [...spoken.matchAll(/\[pause:(\d+)ms\]/g)].map((m) => Number(m[1]));
 
 /** A 440 Hz tone at about -12 dBFS. */
 function tone(ms: number): Int16Array {
@@ -194,14 +204,30 @@ describe('demo set questions', () => {
     }
   });
 
-  it('adds self-repairs to replies only once a repair change has set in', () => {
-    const replies = (day: number) => {
-      const x = allAsked.find(({ person, call }) => person.profile.id === 'syn-c2' && call.day === day)!;
-      return x.asked.map((a) => x.call.turns[a.turn]!);
+  it('adds self-repairs to replies once a repair change has set in', () => {
+    const perReply = (days: (d: number) => boolean) => {
+      const turns = allAsked
+        .filter(({ person, call }) => person.profile.id === 'syn-c2' && days(call.day))
+        .flatMap(({ call, asked }) => asked.map((a) => call.turns[a.turn]!));
+      return turns.reduce((n, t) => n + repairsIn(t.spoken), 0) / turns.length;
     };
-    for (const t of replies(3)) expect(t.spoken).toBe(t.text);
-    for (const t of replies(32)) expect(t.spoken).not.toBe(t.text);
+    expect(perReply((d) => d >= 30)).toBeGreaterThan(1.5);
+    expect(perReply((d) => d < 28)).toBeLessThan(0.3);
     expect(walter.profile.change).toBe('repairs');
+  });
+
+  it('says the replies in the person’s own way, with pauses only in what is synthesised', () => {
+    for (const { person, call, asked } of allAsked) {
+      for (const a of asked) {
+        const t = call.turns[a.turn]!;
+        expect(t.text).not.toMatch(/\[pause|\b(um|er)\b/);
+        expect(t.speakingRate).toBeGreaterThan(0.7 * person.profile.speakingRate);
+      }
+    }
+    const pardons = allAsked.flatMap(({ person, call, asked }) =>
+      asked.filter((a) => a.kind === 'pardon').map((a) => ({ id: person.profile.id, text: call.turns[a.turn - 2]!.text })),
+    );
+    for (const { id, text } of pardons) expect(HABITS[id]!.pardons).toContain(withoutPauses(text));
   });
 
   it('checks the review’s answers and the clips against where each reply really is', () => {
@@ -223,6 +249,118 @@ describe('demo set questions', () => {
     expect(describeCheck({ asked: { ...asked('hedged', 1), bargedIn: true }, outcome: 'clip elsewhere', offByMs: -7_250 })).toBe(
       'kcl.date [hedged, barged in]: clip elsewhere (-7.3 s from it)',
     );
+  });
+});
+
+describe('demo residents’ way of speaking', () => {
+  const people = generateScenario(2026).people;
+  const spoken = (id: string) => people.find((p) => p.profile.id === id)!.calls.map((c) => ({ c, said: withElderSpeech(2026, c, PEOPLE.find((p) => p.id === id)!) }));
+  const replies = (id: string, days: (d: number) => boolean) => spoken(id).filter(({ c }) => days(c.day)).flatMap(({ said }) => said.turns.filter((t) => t.speaker === 'resident'));
+  const words = (ts: { text: string }[]) => ts.reduce((n, t) => n + tokenize(t.text).length, 0);
+
+  it('contracts as people speak and leaves the fillers out of the transcript', () => {
+    expect(contract('I am sure it is fine, I do not know. Yes, it is. It has been warm, and I have been out.')).toBe(
+      'I’m sure it’s fine, I don’t know. Yes, it is. It’s been warm, and I’ve been out.',
+    );
+    expect(heard('Oh, um, I went to the, er, the shrine. Um, she said hello.')).toBe('Oh, I went to the, the shrine. She said hello.');
+  });
+
+  it('keeps Hachi’s lines, the timing and the call as they were, and is deterministic', () => {
+    for (const { c, said } of spoken('syn-c1')) {
+      expect(withElderSpeech(2026, c, PEOPLE.find((p) => p.id === 'syn-c1')!)).toEqual(said);
+      expect(said.turns.map((t) => [t.speaker, t.gapBeforeMs])).toEqual(c.turns.map((t) => [t.speaker, t.gapBeforeMs]));
+      said.turns.forEach((t, i) => {
+        if (t.speaker === 'agent') expect(t).toEqual(c.turns[i]);
+        else expect(t.text).not.toMatch(/\[pause|\b(um|uh|er)\b|\w- /);
+      });
+    }
+    // The R3 evaluation's own calls are not touched.
+    expect(generateScenario(2026)).toEqual(generateScenario(2026));
+  });
+
+  it('pauses within turns only after punctuation, never long enough to end an answer clip', () => {
+    for (const p of PEOPLE) {
+      const ts = replies(p.id, () => true);
+      for (const t of ts) {
+        expect(t.spoken).not.toMatch(/(^|[^,.?!]) \[pause:/);
+        // Chirp already pauses for over a second after "Right then," and the like.
+        expect(t.spoken).not.toMatch(/(^|[,.?!] )([^ ,.?!]+ ){0,1}[^ ,.?!]+, \[pause:/);
+      }
+      const ps = ts.flatMap((t) => pausesIn(t.spoken));
+      expect(ps.length).toBeGreaterThan(0);
+      expect(Math.max(...ps)).toBeLessThanOrEqual(MAX_PAUSE_MS);
+    }
+  });
+
+  it('makes the slower speaker pause more often and for longer and speak more slowly, and keeps stable people as they were', () => {
+    const stats = (ids: string | string[], days: (d: number) => boolean) => {
+      const ts = [ids].flat().flatMap((id) => replies(id, days));
+      const ps = ts.flatMap((t) => pausesIn(t.spoken));
+      return { per100: (ps.length / words(ts)) * 100, meanMs: ps.reduce((a, b) => a + b, 0) / ps.length, rate: ts.reduce((a, t) => a + t.speakingRate!, 0) / ts.length };
+    };
+    const [before, after] = [stats('syn-c1', (d) => d < 28), stats('syn-c1', (d) => d >= 30)];
+    expect(after.per100 / before.per100).toBeGreaterThan(1.4);
+    expect(after.meanMs / before.meanMs).toBeGreaterThan(1.3);
+    expect(after.rate).toBeLessThan(0.95 * before.rate);
+    const stable = PEOPLE.filter((p) => p.change === 'none').map((p) => p.id);
+    const [usual, recent] = [stats(stable, (d) => d < 28), stats(stable, (d) => d >= 28)];
+    expect(recent.per100 / usual.per100).toBeGreaterThan(0.75);
+    expect(recent.per100 / usual.per100).toBeLessThan(1.33);
+    expect(Math.abs(recent.meanMs / usual.meanMs - 1)).toBeLessThan(0.15);
+    expect(Math.abs(recent.rate / usual.rate - 1)).toBeLessThan(0.03);
+  });
+
+  it('gives the repair speaker more restarts after the change', () => {
+    const perWord = (days: (d: number) => boolean) => {
+      const ts = replies('syn-c2', days);
+      return ts.reduce((n, t) => n + repairsIn(t.spoken), 0) / words(ts);
+    };
+    expect(perWord((d) => d >= 30)).toBeGreaterThan(2 * perWord((d) => d < 28));
+  });
+
+  it('uses each person’s own phrases, not opening two replies in a row the same way or telling a story twice in a call', () => {
+    for (const p of PEOPLE) {
+      const habits = HABITS[p.id]!;
+      expect(habits.stories.length).toBeGreaterThan(1);
+      // An opener or closer must not answer a set question for them; "now" is heard as "no".
+      for (const x of [...habits.openers, ...habits.closers]) expect(x).not.toMatch(/\b(yes|no|now|not)\b/i);
+      let opened = 0;
+      let stories = 0;
+      for (const { c, said } of spoken(p.id)) {
+        const ts = said.turns.filter((t) => t.speaker === 'resident');
+        const scripted = c.turns.filter((t) => t.speaker === 'resident');
+        const longestFirst = [...habits.openers].sort((a, b) => b.length - a.length);
+        // Only the openers the person's way of speaking added, not a scripted "Oh, the usual".
+        const openers = ts.map((t, i) => (contract(scripted[i]!.text).slice(0, 4) === t.text.slice(0, 4) ? null : (longestFirst.find((o) => t.text.startsWith(`${o} `)) ?? null)));
+        openers.forEach((o, i) => {
+          if (o) opened++;
+          if (o && i) expect(o, `${said.id} reply ${i}`).not.toBe(openers[i - 1]);
+        });
+        const told = habits.stories.filter((s) => ts.some((t) => t.text.includes(s.slice(5, 40))));
+        stories += told.length;
+        for (const s of told) expect(ts.filter((t) => t.text.includes(s.slice(5, 40)))).toHaveLength(1);
+      }
+      expect(opened, p.id).toBeGreaterThan(20);
+      expect(stories, p.id).toBeGreaterThan(3);
+    }
+  });
+
+  it('does not repeat a closer or a story in the set questions that the conversation already used', () => {
+    for (const p of PEOPLE) {
+      const { closers, stories } = HABITS[p.id]!;
+      for (const { c, said } of spoken(p.id)) {
+        const date = new Date(Date.parse('2026-06-01') + c.day * 86_400_000).toISOString().slice(0, 10);
+        const { call } = withSetQuestions(2026, said, p, itemsForCall('2026-06-01', date));
+        const text = call.turns.filter((t) => t.speaker === 'resident').map((t) => t.text).join(' ');
+        for (const x of [...closers, ...stories]) expect(text.split(x.slice(1)).length - 1, `${call.id}: ${x}`).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  it('synthesises pauses as SSML breaks and anything else as plain text', () => {
+    expect(synthesisInput('Fish & chips.')).toEqual({ text: 'Fish & chips.' });
+    expect(synthesisInput(`Well, ${pauseMark(640)} fish & chips.`)).toEqual({ ssml: '<speak>Well, <break time="640ms"/> fish &amp; chips.</speak>' });
+    expect(withoutPauses(`Well, ${pauseMark(640)} fish.`)).toBe('Well, fish.');
   });
 });
 

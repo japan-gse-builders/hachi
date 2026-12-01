@@ -4,11 +4,12 @@
  * analysed in date order by the production worker (`analyzeCall`), exactly as live calls are.
  * Dates are shifted so the last call is today. Residents are paused (no calls are placed) and have
  * no contact details, so nobody is called or notified. Everything is marked `synthetic: true`.
- * Names and household notes are made up (`demo-names.json`). Gemini results cached by `eval:r3`
- * are reused for the conversation itself; each call also asks that day's set questions, so the
- * case page has answers to compare (F02). Turn times are stamped late, as the live transcript's
- * are (`live-transcript.ts`), and the log says whether each answer was picked up and whether its
- * clip plays the reply that answered it.
+ * Names and household notes are made up (`demo-names.json`). The residents say the conversation
+ * the way older people do (`elder-speech.ts`), so its Gemini results are not those of `eval:r3`;
+ * they are cached the same way. Each call also asks that day's set questions, so the case page has
+ * answers to compare (F02). Turn times are stamped late, as the live transcript's are
+ * (`live-transcript.ts`), and the log says whether each answer was picked up and whether its clip
+ * plays the reply that answered it.
  *
  *   npm run seed:demo -w @hachi/analyzer -- --org <orgId> [--seed 2026] [--people syn-c1,syn-c2,syn-s1] [--dry-run] [--reset]
  *     [--family-login-of <residentId>]
@@ -39,6 +40,7 @@ import { GeminiListener, LISTENING_INSTRUCTION, type ListeningReview, type Recor
 import { analyzeCall, type WorkerDeps } from '../src/worker.js';
 import { mixCall, trimSilence, type Clip } from './mix.js';
 import { generateScenario, HACHI_VOICE, hashSeed, type PersonProfile, type ScriptedCall } from './scenario.js';
+import { withElderSpeech } from './elder-speech.js';
 import { asLiveTranscript } from './live-transcript.js';
 import { checkAnswers, describeCheck, withSetQuestions, type AnswerCheck } from './set-questions.js';
 import { CloudTts, TTS_SAMPLE_RATE } from './tts.js';
@@ -112,7 +114,7 @@ const tts = new CloudTts(join(CACHE, 'tts'), project);
 async function render(call: ScriptedCall, profile: PersonProfile) {
   const clips: Clip[] = [];
   for (const t of call.turns) {
-    const pcm = t.speaker === 'agent' ? await tts.synth(HACHI_VOICE, t.spoken, 1) : await tts.synth(profile.voice, t.spoken, profile.speakingRate);
+    const pcm = t.speaker === 'agent' ? await tts.synth(HACHI_VOICE, t.spoken, 1) : await tts.synth(profile.voice, t.spoken, t.speakingRate ?? profile.speakingRate);
     clips.push({ speaker: t.speaker, pcm: trimSilence(pcm, TTS_SAMPLE_RATE), gapBeforeMs: t.gapBeforeMs, text: t.text, interrupts: t.interrupts });
   }
   return mixCall(clips, { sampleRate: TTS_SAMPLE_RATE, noiseSeed: hashSeed(seed, call.id, 'noise') });
@@ -227,7 +229,7 @@ async function seedPerson({ profile: p, calls }: (typeof people)[number]): Promi
   for (const scripted of calls) {
     const startedAt = shifted(scripted.startedAt);
     // The questions the worker will look for answers to: by date, as in `analyzeCall`.
-    const { call: sc, asked } = withSetQuestions(seed, scripted, p, itemsForCall(serviceStartedAt.slice(0, 10), startedAt.slice(0, 10)));
+    const { call: sc, asked } = withSetQuestions(seed, withElderSpeech(seed, scripted, p), p, itemsForCall(serviceStartedAt.slice(0, 10), startedAt.slice(0, 10)));
     const mixed = await render(sc, p);
     const path = `synthetic-demo/${residentId}/${sc.id}.wav`;
     const audioUri = `gs://${bucket}/${path}`;
