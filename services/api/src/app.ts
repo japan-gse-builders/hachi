@@ -6,7 +6,6 @@ import {
   emptyLedger,
   gatewayVerdict,
   hasCallConsent,
-  HISTORY_CALLS,
   localDate,
   maskPhonesDeep,
   permitsCall,
@@ -35,6 +34,7 @@ import {
   decideContactRequest,
   destinationAllowed,
   isDemo,
+  listSpeechHistory,
   mayContactPeople,
   NotFoundError,
   stripCallMediaText,
@@ -787,10 +787,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const c = await store.getCase(req.params.id);
     if (!c) throw new NotFoundError('Case');
     assertSameOrg(c.orgId, staff, 'Case');
+    const resident = getResidentOr404(c.residentId, staff);
     const [r, residentCases, calls, events] = await Promise.all([
-      getResidentOr404(c.residentId, staff),
+      resident,
       store.listCasesByResident(c.residentId),
-      store.listCalls(c.residentId, { limit: HISTORY_CALLS }),
+      resident.then((found) => listSpeechHistory(store, found)),
       store.listCaseEvents(c.id),
     ]);
     const evidenceCalls = new Map(calls.map((call) => [call.id, call]));

@@ -10,7 +10,7 @@ import {
   type VoiceMeasures,
 } from '@hachi/core';
 import { z } from 'zod';
-import { ReviewError } from './model.js';
+import { GEMINI_REQUEST_TIMEOUT_MS, ReviewError } from './model.js';
 
 /** Reads a call recording from `gs://bucket/path`. */
 export interface RecordingSource {
@@ -103,6 +103,7 @@ export class GeminiListener implements SpeechListener {
           responseMimeType: 'application/json',
           responseJsonSchema: LISTENING_JSON_SCHEMA,
           temperature: 0,
+          abortSignal: AbortSignal.timeout(GEMINI_REQUEST_TIMEOUT_MS),
         },
       });
       raw = res.text;

@@ -12,6 +12,8 @@ export class NotFoundError extends Error {
 export interface ListCallsOptions {
   /** Inclusive ISO lower bound on startedAt. */
   since?: string;
+  /** Exclusive ISO upper bound on startedAt. */
+  until?: string;
   limit?: number;
 }
 
