@@ -53,8 +53,13 @@ export function addressDigest(address: string): string {
   return createHash('sha256').update(address).digest('hex').slice(0, 32);
 }
 
-export function notificationKey(caseId: string, urgency: Urgency, recipient: OutboxRecipient, channel: ContactChannel, address: string): string {
-  return `${caseId}:${urgency}:${recipient}:${channel}:${addressDigest(address)}`;
+/**
+ * `escalatedFrom` is set for an escalation, so a case that staff lowered and that was then detected
+ * again is not taken for the message sent when it was first raised to the same level.
+ */
+export function notificationKey(caseId: string, urgency: Urgency, recipient: OutboxRecipient, channel: ContactChannel, address: string, escalatedFrom?: Urgency | null): string {
+  const level = escalatedFrom ? `${urgency}:from-${escalatedFrom}` : urgency;
+  return `${caseId}:${level}:${recipient}:${channel}:${addressDigest(address)}`;
 }
 
 /** Reports can arrive late or out of order; a status never moves back, and the first final one wins. */
@@ -185,7 +190,7 @@ export function planNotifications(change: CaseChange, ctx: NotificationContext):
   ) => {
     for (const { channel, address } of addresses(contact, voice)) {
       out.push({
-        idempotencyKey: notificationKey(change.caseId, change.to, recipient, channel, address),
+        idempotencyKey: notificationKey(change.caseId, change.to, recipient, channel, address, change.type === 'escalated' ? change.from : null),
         caseId: change.caseId,
         urgency: change.to,
         recipient,

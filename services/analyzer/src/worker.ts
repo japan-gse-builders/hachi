@@ -2,7 +2,6 @@ import { analysisTask, requestDelivery, type TaskQueue } from '@hachi/cloud';
 import {
   analysisMicros,
   charge,
-  HISTORY_CALLS,
   itemsForCall,
   localDate,
   parseWav,
@@ -16,7 +15,7 @@ import {
   type SpendSettings,
   type TimingSource,
 } from '@hachi/core';
-import { callMediaState, findAskedFollowUp, NotFoundError, recordContactRequest, recordDetections, recordLonelinessNotice, settleFollowUp, type CallRecord, type Store } from '@hachi/store';
+import { callMediaState, findAskedFollowUp, listSpeechHistory, NotFoundError, recordContactRequest, recordDetections, recordLonelinessNotice, settleFollowUp, type CallRecord, type Store } from '@hachi/store';
 import { analyse } from './analysis.js';
 import { ReviewError, type CallReviewer, type ModelReview } from './model.js';
 import { measureRecording, type RecordingSource, type SpeechListener } from './voice.js';
@@ -235,7 +234,7 @@ export async function analyzeCall(deps: WorkerDeps, ref: CallRef, attempt = 0): 
     // F02 only: an unreadable file just means no answer clips, never a failed analysis.
     const audio = kept.wav ? parsedOrUndefined(kept.wav) : undefined;
 
-    const history = (await store.listCalls(ref.residentId, { limit: HISTORY_CALLS })).filter((c) => c.id !== call.id);
+    const history = (await listSpeechHistory(store, resident)).filter((c) => c.id !== call.id);
     const result = analyse({
       resident,
       call,

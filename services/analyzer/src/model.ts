@@ -290,6 +290,12 @@ function isRetryableStatus(status: number | undefined): boolean {
   return status === undefined || status === 429 || status >= 500;
 }
 
+/**
+ * Below Cloud Run's 180 s request timeout (`deploy-analyzer.sh`). A request still waiting then is
+ * killed with the lease held, and every retry is answered "busy" until the lease runs out.
+ */
+export const GEMINI_REQUEST_TIMEOUT_MS = 120_000;
+
 /** Gemini on Gemini Enterprise Agent Platform (Vertex AI) with structured JSON output. */
 export class GeminiReviewer implements CallReviewer {
   constructor(
@@ -308,6 +314,7 @@ export class GeminiReviewer implements CallReviewer {
           responseMimeType: 'application/json',
           responseJsonSchema: responseJsonSchema(input.items, Boolean(input.followUp)),
           temperature: 0.2,
+          abortSignal: AbortSignal.timeout(GEMINI_REQUEST_TIMEOUT_MS),
         },
       });
       raw = res.text;

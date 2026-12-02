@@ -49,6 +49,8 @@ const PATTERNS: R1Pattern[] = [
   { category: 'stroke_signs', regex: new RegExp(`\\b(numb|numbness|weak|weakness|tingling)\\b${S}{0,25}?\\b(one side|left side|right side|my arm|my face|my leg)\\b`, 'g') },
   { category: 'stroke_signs', regex: new RegExp(`\\b((?:face|mouth|lips?|eyelid)\\b${S}{0,20}?\\bdroop\\w*|slurr\\w*|(?:cannot|can't) (?:lift|move|raise|feel) ${LIMB}|(?:cannot|can't) speak properly|words? (?:\\w+ ){0,3}?(?:come|comes|coming) out (?:all )?(?:wrong|jumbled|muddled|garbled))`, 'g') },
   { category: 'stroke_signs', regex: new RegExp(`\\b${LIMB}\\b${S}{0,20}?\\b(floppy|limp|useless|gone (?:all )?(?:heavy|weak))\\b`, 'g') },
+  // A heavy or dead arm is a heart attack sign as well as a stroke one; a heavy leg is too often just tiredness.
+  { category: 'stroke_signs', regex: /(?<!\b(?:on|in|under|over|from|off|with|to) )\bmy (?:left |right )?(?:arm|hand)(?:'s| is| feels| has gone| went)(?: \w+)? (heavy|numb|dead)\b/g, chronic: true },
   { category: 'loss_of_consciousness', regex: /\b(passed out|fainted|blacked out|blacking out|going to faint|about to faint|going to pass out)\b/g },
   { category: 'loss_of_consciousness', regex: /\b(?:feel|feels|feeling|felt) (?:\w+ ){0,2}?faint\b/g, passing: true },
   { category: 'severe_bleeding', regex: new RegExp(`\\b(bleeding|blood)\\b${S}{0,25}?\\b(won't stop|will not stop|a lot|heavily|everywhere)\\b`, 'g') },
@@ -84,6 +86,8 @@ const HYPOTHETICAL = /\b(if|in case|what if|imagine)\b/;
 /** "You gave me a heart attack", "it'll give me a heart attack". */
 const FIGURATIVE = /\b(?:give|gives|gave|giving|given) (?:me|us|you|him|her|them)(?: \w+)?\s*$/;
 const HEDGES = /\b(a bit|a little|slightly|kind of|sort of|somewhat|maybe|probably nothing|not a big deal|no big deal|it's nothing)\b/;
+/** Hedges that contain a negator; they play the symptom down without denying it. */
+const NEGATING_HEDGES = /\b(?:(?:it's |it is )?probably nothing|not a big deal|no big deal|it's nothing)\b/g;
 const CLAUSE_BREAK = /[,;:]|\b(?:but|and|though|although|because|however|except)\b/g;
 /** Clause starts used to find who a clause is about; "and" / "then" can drop the subject ("she fell and can't get up"). */
 const SUBJECT_SPLIT = /([,;:]|\b(?:and|but|or|then|so|because|though|although|however|except|where|who|when|while|whose)\b)/;
@@ -160,7 +164,7 @@ function isExcluded(pattern: R1Pattern, text: string, start: number, end: number
   const clauseBefore = text.slice(clauseStart, start);
   const sentence = text.slice(sentenceStart, sentenceEnd);
 
-  const negationScope = `${lastWords(clauseBefore, 6)} ${matchText.replace(INTRINSIC_NEGATION, ' ')}`.replace(EPISTEMIC, ' ');
+  const negationScope = `${lastWords(clauseBefore, 6)} ${matchText.replace(INTRINSIC_NEGATION, ' ')}`.replace(EPISTEMIC, ' ').replace(NEGATING_HEDGES, ' ');
   if (NEGATORS.test(negationScope)) return true;
 
   if (DISTANT_PAST.test(sentence) && !STILL_CURRENT.test(sentence)) return true;

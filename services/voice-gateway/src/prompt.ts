@@ -173,10 +173,14 @@ export const silenceFarewellCue = (name: string) =>
  * The one question an ambulance crew always asks, because for a stroke the time it started decides
  * what treatment is still possible. Asked once, after help is already on its way.
  */
-const ONSET_QUESTION = 'Then ask once, gently, when it started, and say nothing else.';
+const ONSET_QUESTION =
+  'Then ask once, gently, when it started, and stop speaking. When they answer, reply in one short sentence that help is ' +
+  'on the way and they should stay on the line, and ask nothing more.';
 export const emergencyCue = (name: string) =>
   `[System] Help is being arranged. Tell ${name} calmly, in two or three short sentences, that you are contacting their family ` +
   `and care staff right now and will connect them in a moment, and that if they can, they should call one one nine for an ambulance. ${ONSET_QUESTION}`;
+export const EMERGENCY_ALREADY_GUIDANCE =
+  'Help is already being contacted, and you have already been asked to tell the resident. Do not say it again; carry on with what you were saying.';
 export const EMERGENCY_TOOL_GUIDANCE =
   'Help is being contacted. Calmly tell the resident, in two or three short sentences, that you are contacting their family and ' +
   `care staff right now and will connect them in a moment, and that if they can, they should call one one nine for an ambulance. ${ONSET_QUESTION}`;

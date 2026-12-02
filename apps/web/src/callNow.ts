@@ -38,13 +38,16 @@ export function callProgressLine(p: CallProgress, name: string): string {
     case 'scheduled':
       return `Ringing ${name}…`;
     case 'in_progress':
+      // The conversation has ended as an emergency and the resident is on hold for the bridge.
+      if (p.endedBy === 'emergency') return `${name} may need help now. Hachi is phoning care staff and family to join the call.`;
       return `Hachi is on the call with ${name}.`;
     case 'no_answer':
       return `${name} did not answer.`;
     case 'failed':
       return (p.failureCode && NOT_PLACED[p.failureCode]) || 'The call could not be made.';
     case 'completed':
-      if (p.endedBy === 'emergency') return `${name} was put through to family and staff as an emergency.`;
+      // Nothing records whether anyone pressed 1, so this must not say that someone joined.
+      if (p.endedBy === 'emergency') return `Hachi treated this call as an emergency and phoned care staff and family. Open the case to see who was alerted.`;
       if (p.endedBy === 'gateway_error') return 'The call dropped because of a technical problem on our side.';
       if (p.endedBy === 'silent_after_greeting' || p.endedBy === 'stopped_responding') return `The call connected, but ${name} did not speak with Hachi.`;
       return `Call ended${p.durationSec !== null ? ` after ${minutes(p.durationSec)}` : ''}. Its notes appear once it has been analyzed.`;

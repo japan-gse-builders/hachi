@@ -16,12 +16,15 @@ BUILD_SA="hachi-build@${PROJECT_ID}.iam.gserviceaccount.com"
 # account Cloud Scheduler and the telephony service's own tasks use.
 INVOKER_SA="hachi-tasks@${PROJECT_ID}.iam.gserviceaccount.com"
 CALL_QUEUE=outbound-calls
-STAFF_CALL_COOLDOWN_MIN="${STAFF_CALL_COOLDOWN_MIN:-10}"
 
 cd "$(dirname "$0")/.."
 gcloud config set project "$PROJECT_ID" >/dev/null
 gcloud services enable aiplatform.googleapis.com >/dev/null
 source infra/lib.sh
+# --set-env-vars replaces every variable, so a cooldown set by hand would otherwise go back to 10.
+STAFF_CALL_COOLDOWN_MIN="${STAFF_CALL_COOLDOWN_MIN:-$(deployed_env "$SERVICE" "$REGION" STAFF_CALL_COOLDOWN_MIN)}"
+STAFF_CALL_COOLDOWN_MIN="${STAFF_CALL_COOLDOWN_MIN:-10}"
+echo "==> \"Call now\" cooldown: ${STAFF_CALL_COOLDOWN_MIN} min"
 WEB_ORIGINS="${WEB_ORIGINS:-http://localhost:5173,$(web_origins)}"
 
 echo "==> Service account"
@@ -41,6 +44,10 @@ if gcloud iam service-accounts describe "$INVOKER_SA" >/dev/null 2>&1; then
     --member "serviceAccount:$RUNTIME_SA" --role roles/iam.serviceAccountUser >/dev/null
   PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format 'value(projectNumber)')"
   TELEPHONY_ENV=";TELEPHONY_BASE_URL=https://hachi-telephony-${PROJECT_NUMBER}.${REGION}.run.app;TASKS_LOCATION=${REGION};CALL_QUEUE=${CALL_QUEUE};TASKS_INVOKER_SA=${INVOKER_SA};STAFF_CALL_COOLDOWN_MIN=${STAFF_CALL_COOLDOWN_MIN}"
+elif [[ -n "$(deployed_env "$SERVICE" "$REGION" TELEPHONY_BASE_URL)" ]]; then
+  # "Call now" works today; a failed lookup must not deploy a revision that turns it off.
+  echo "Could not read ${INVOKER_SA}, but ${SERVICE} has \"Call now\" on. Stopping rather than turning it off." >&2
+  exit 1
 else
   echo "Note: ${INVOKER_SA} does not exist yet; run deploy-telephony.sh first to enable \"Call now\"." >&2
 fi

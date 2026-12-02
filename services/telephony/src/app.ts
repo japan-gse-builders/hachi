@@ -1,6 +1,7 @@
 import { DELIVERY_STATUS_PATH, type TaskCallerVerifier } from '@hachi/cloud';
+import { maskPhone } from '@hachi/core';
 import { NotFoundError, recordDelivery } from '@hachi/store';
-import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from 'fastify';
 import { afterStream, alertResponse, EMERGENCY_TRANSFER_PATH, emergencyTransfer, holdTwiml, type CallIds } from './bridge.js';
 import { applyCallStatus, dispatchDueCalls, parsePlaceCallInput, placeCall, PLACE_CALL_PATH, type CallDeps } from './calls.js';
 import { parseDeliveryCallback, parseOutboxId } from './delivery.js';
@@ -9,10 +10,15 @@ import { isValidTwilioSignature } from './twilio.js';
 export interface TelephonyAppDeps extends CallDeps {
   verifier: TaskCallerVerifier;
   twilioAuthToken: string;
-  logger?: boolean;
+  logger?: FastifyServerOptions['logger'];
 }
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+/** Logs are read by more people than the phone numbers belong to, and Twilio's errors quote the number. */
+function masked<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value).replace(/\+[1-9]\d{7,14}/g, (n) => maskPhone(n))) as T;
+}
 
 function parseIds(v: unknown): CallIds | null {
   const o = v as Partial<CallIds> | null;
@@ -80,7 +86,7 @@ export function buildApp(deps: TelephonyAppDeps): FastifyInstance {
     }
     const retryCount = Number(req.headers['x-cloudtasks-taskretrycount'] ?? 0) || 0;
     const result = await placeCall(deps, input, retryCount);
-    if (result.outcome === 'failed') req.log.error({ input, result }, 'call attempt failed');
+    if (result.outcome === 'failed') req.log.error(masked({ input, result }), 'call attempt failed');
     return reply.status(result.outcome === 'retry_later' ? 503 : 200).send(result);
   });
 
@@ -92,7 +98,7 @@ export function buildApp(deps: TelephonyAppDeps): FastifyInstance {
       return reply.status(200).send({ outcome: 'rejected' });
     }
     const result = await emergencyTransfer(deps, ids);
-    req.log.warn({ ...ids, result }, 'emergency transfer');
+    req.log.warn(masked({ ...ids, result }), 'emergency transfer');
     return reply.status(result.outcome === 'retry_later' ? 503 : 200).send(result);
   });
 
@@ -143,7 +149,7 @@ export function buildApp(deps: TelephonyAppDeps): FastifyInstance {
 
   app.post('/twilio/hold', async (req, reply) => {
     if (!twilioParams(req, reply)) return reply;
-    return twiml(reply, holdTwiml(deps));
+    return twiml(reply, await holdTwiml(deps, parseIds(req.query) ?? undefined));
   });
 
   return app;
