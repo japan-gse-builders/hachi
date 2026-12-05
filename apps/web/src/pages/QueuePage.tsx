@@ -51,7 +51,7 @@ export function QueuePage() {
       }
     };
     void load();
-    const timer = setInterval(() => void load(), 15000);
+    const timer = setInterval(() => void load(), 5000);
     return () => {
       stop = true;
       clearInterval(timer);
