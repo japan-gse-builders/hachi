@@ -7,12 +7,13 @@ import { QueueLanes } from '../components/QueueLanes';
 import { QueueUnchecked, QueueUnreached } from '../components/QueueNotices';
 import { LoadError, Loading } from '../components/States';
 import { filterQueue, queueFilters, queueLanes } from '../queue';
+import { getLang, t } from '../i18n';
 import { useDocumentTitle } from '../title';
 import type { Queue, SpendNotice } from '../types';
 import '../styles/queue.css';
 
 export function QueuePage() {
-  useDocumentTitle('Triage queue');
+  useDocumentTitle(t('Triage queue', '対応一覧'));
   const { token } = useAuth();
   const [params, setParams] = useSearchParams();
   const filters = queueFilters(params);
@@ -36,10 +37,10 @@ export function QueuePage() {
     let stop = false;
     const load = async () => {
       try {
-        const t = await token();
+        const tok = await token();
         const [data, money] = await Promise.all([
-          api<Queue>(`/api/queue?locale=en${filters.includeClosed ? '&includeClosed=true' : ''}`, t),
-          api<SpendNotice | null>('/api/spend?locale=en', t),
+          api<Queue>(`/api/queue?locale=${getLang()}${filters.includeClosed ? '&includeClosed=true' : ''}`, tok),
+          api<SpendNotice | null>(`/api/spend?locale=${getLang()}`, tok),
         ]);
         if (!stop) {
           setQueue(data);
@@ -47,7 +48,7 @@ export function QueuePage() {
           setError('');
         }
       } catch (err) {
-        if (!stop) setError(err instanceof Error ? err.message : 'Could not load the queue');
+        if (!stop) setError(err instanceof Error ? err.message : t('Could not load the queue', '対応一覧を読み込めませんでした'));
       }
     };
     void load();
@@ -72,46 +73,46 @@ export function QueuePage() {
   const incomplete = queue?.incomplete?.items.length ? queue.incomplete : null;
   const filterSummary = [
     queue?.legend.find((level) => level.urgency === filters.urgency)?.label,
-    filters.query.trim() && `“${filters.query.trim()}”`,
-    filters.includeClosed && 'Closed included',
+    filters.query.trim() && t(`“${filters.query.trim()}”`, `「${filters.query.trim()}」`),
+    filters.includeClosed && t('Closed included', '完了を含む'),
   ].filter(Boolean).join(' · ');
 
   return (
     <div className="stack page queue-page">
-      <header className="page-header"><h1>Triage queue</h1></header>
+      <header className="page-header"><h1>{t('Triage queue', '対応一覧')}</h1></header>
       {error && <LoadError message={error} onRetry={retry} />}
-      {queue === null && !error && <Loading layout="queue" label="Loading the queue…" />}
+      {queue === null && !error && <Loading layout="queue" label={t('Loading the queue…', '対応一覧を読み込み中…')} />}
       {spend?.paused && <p className="card card-emergency"><strong>{spend.note}</strong></p>}
       {queue && (
         <>
           <details className="card disclosure queue-filters">
-            <summary>Filter cases {filterSummary && <span className="disclosure-peek">{filterSummary}</span>}</summary>
-            <div className="disclosure-body stack" role="search" aria-label="Filter cases">
+            <summary>{t('Filter cases', 'ケースを絞り込む')} {filterSummary && <span className="disclosure-peek">{filterSummary}</span>}</summary>
+            <div className="disclosure-body stack" role="search" aria-label={t('Filter cases', 'ケースを絞り込む')}>
               <div className="queue-filter-fields">
-                <label>Search cases
-                  <input type="search" placeholder="Patient name or reason" value={filters.query} maxLength={200} autoComplete="off"
+                <label>{t('Search cases', 'ケースを検索')}
+                  <input type="search" placeholder={t('Patient name or reason', '利用者名または理由')} value={filters.query} maxLength={200} autoComplete="off"
                     onChange={(event) => changeFilter('q', event.target.value)} />
                 </label>
-                <label>Urgency
+                <label>{t('Urgency', '緊急度')}
                   <select value={filters.urgency} onChange={(event) => changeFilter('urgency', event.target.value)}>
-                    <option value="">All levels</option>
+                    <option value="">{t('All levels', 'すべて')}</option>
                     {queue.legend.map((level) => <option key={level.urgency} value={level.urgency}>{level.label}</option>)}
                   </select>
                 </label>
               </div>
               <div className="row">
                 <label className="check"><input type="checkbox" checked={filters.includeClosed}
-                  onChange={(event) => changeFilter('includeClosed', event.target.checked ? 'true' : '')} />Include closed cases</label>
-                {filtered && <button type="button" className="subtle" onClick={clearFilters}>Clear filters</button>}
+                  onChange={(event) => changeFilter('includeClosed', event.target.checked ? 'true' : '')} />{t('Include closed cases', '完了したケースを含める')}</label>
+                {filtered && <button type="button" className="subtle" onClick={clearFilters}>{t('Clear filters', '絞り込みを解除')}</button>}
               </div>
-              {filtered && <p className="meta" role="status">{visible.length} {visible.length === 1 ? 'case matches' : 'cases match'}</p>}
+              {filtered && <p className="meta" role="status">{t(`${visible.length} ${visible.length === 1 ? 'case matches' : 'cases match'}`, `該当 ${visible.length} 件`)}</p>}
             </div>
           </details>
           <QueueLanes lanes={needsToday} linkState={linkState} />
           {visible.length === 0 && (
             <div className="card stack empty">
-              <h2>{filtered ? 'No cases match these filters' : 'No open cases'}</h2>
-              {filtered && <button type="button" className="ghost" onClick={clearFilters}>Show all open cases</button>}
+              <h2>{filtered ? t('No cases match these filters', 'この条件に合うケースはありません') : t('No open cases', '未完了のケースはありません')}</h2>
+              {filtered && <button type="button" className="ghost" onClick={clearFilters}>{t('Show all open cases', '未完了のケースをすべて表示')}</button>}
             </div>
           )}
           {unreached && <QueueUnreached unreached={unreached} now={now} />}

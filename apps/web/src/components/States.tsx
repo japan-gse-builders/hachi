@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import '../styles/loading.css';
 
 type Layout = 'queue' | 'tiles' | 'detail' | 'narrow';
@@ -19,7 +20,7 @@ function Tile() {
  * Stands in for a page while it loads, in the page's own shape so nothing jumps when data arrives.
  * It appears only after a short delay, so a fast response never flashes it.
  */
-export function Loading({ layout = 'narrow', label = 'Loading…' }: { layout?: Layout; label?: string }) {
+export function Loading({ layout = 'narrow', label = t('Loading…', '読み込み中…') }: { layout?: Layout; label?: string }) {
   return (
     <div className={`skeleton skeleton-${layout}`} role="status">
       <span className="sr-only">{label}</span>
@@ -67,14 +68,14 @@ export function LoadError({ message, onRetry, compact = false }: { message: stri
     return (
       <p className="error load-error-compact" role="alert">
         <span>{message}</span>
-        {onRetry && <button type="button" className="ghost" onClick={onRetry}>Try again</button>}
+        {onRetry && <button type="button" className="ghost" onClick={onRetry}>{t('Try again', '再試行')}</button>}
       </p>
     );
   }
   return (
     <div className="error stack" role="alert">
-      <p><strong>This could not be loaded.</strong> {message}</p>
-      {onRetry && <p><button type="button" className="ghost" onClick={onRetry}>Try again</button></p>}
+      <p><strong>{t('This could not be loaded.', '読み込めませんでした。')}</strong> {message}</p>
+      {onRetry && <p><button type="button" className="ghost" onClick={onRetry}>{t('Try again', '再試行')}</button></p>}
     </div>
   );
 }

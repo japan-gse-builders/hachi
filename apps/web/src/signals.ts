@@ -1,4 +1,5 @@
 import { dayLabel, latestCallLabel, LIFE_DOMAINS, STATES } from './glance';
+import { dateLocale, getLang, t } from './i18n';
 import { speechCharts } from './speech';
 import type {
   CaseDetail,
@@ -18,15 +19,23 @@ import type {
  */
 export type Severity = 'emergency' | 'today' | 'soon' | 'monitor' | 'good' | 'system' | 'none';
 
+/** The word is read when it is used, so it is always in the current language. */
+const sev = (symbol: string, en: string, ja: string) => ({
+  symbol,
+  get label() {
+    return t(en, ja);
+  },
+});
+
 /** Colour is never the only signal: every severity has a symbol and a word. Listed in key order. */
-export const SEVERITY: Record<Severity, { symbol: string; label: string }> = {
-  emergency: { symbol: '!!', label: 'Act now' },
-  today: { symbol: '!', label: 'Review today' },
-  soon: { symbol: '~', label: 'Review soon' },
-  monitor: { symbol: '•', label: 'Monitor' },
-  good: { symbol: '✓', label: 'Good' },
-  system: { symbol: '?', label: 'Not checked' },
-  none: { symbol: '–', label: 'No data' },
+export const SEVERITY: Record<Severity, { readonly symbol: string; readonly label: string }> = {
+  emergency: sev('!!', 'Act now', '緊急'),
+  today: sev('!', 'Review today', '至急'),
+  soon: sev('~', 'Review soon', '要対応'),
+  monitor: sev('•', 'Monitor', '経過観察'),
+  good: sev('✓', 'Good', '良好'),
+  system: sev('?', 'Not checked', '未確認'),
+  none: sev('–', 'No data', 'データなし'),
 };
 
 export const SEVERITIES = Object.keys(SEVERITY) as Severity[];
@@ -67,35 +76,57 @@ export function domainLevel(state: DomainState | undefined, detail = ''): Level 
   return { severity: DOMAIN[s], word: STATES[s].word, detail };
 }
 
-const SPEECH: Record<SpeechStatus, Level> = {
-  usual: { severity: 'good', word: 'As usual', detail: 'Within their usual range.' },
-  slight_change: { severity: 'monitor', word: 'Slight change', detail: 'A slight change from how they usually speak.' },
-  clear_change: { severity: 'soon', word: 'Clear change', detail: 'A clear change from how they usually speak.' },
-  no_baseline: { severity: 'none', word: 'No usual range yet', detail: 'Their usual range is set from the first 4 weeks of calls.' },
-  insufficient_recent: { severity: 'none', word: 'Too few calls', detail: 'Too few recent calls could be measured to compare.' },
+const SPEECH: Record<SpeechStatus, { severity: Severity; word: [string, string]; detail: [string, string] }> = {
+  usual: { severity: 'good', word: ['As usual', 'いつもどおり'], detail: ['Within their usual range.', 'いつもの範囲内です。'] },
+  slight_change: {
+    severity: 'monitor',
+    word: ['Slight change', 'わずかな変化'],
+    detail: ['A slight change from how they usually speak.', 'いつもの話し方からわずかに変化しています。'],
+  },
+  clear_change: {
+    severity: 'soon',
+    word: ['Clear change', 'はっきりした変化'],
+    detail: ['A clear change from how they usually speak.', 'いつもの話し方からはっきり変化しています。'],
+  },
+  no_baseline: {
+    severity: 'none',
+    word: ['No usual range yet', 'いつもの範囲は未設定'],
+    detail: ['Their usual range is set from the first 4 weeks of calls.', 'いつもの範囲は、最初の 4 週間の通話から決まります。'],
+  },
+  insufficient_recent: {
+    severity: 'none',
+    word: ['Too few calls', '通話が不足'],
+    detail: ['Too few recent calls could be measured to compare.', '最近の通話のうち測定できたものが少なく、比較できません。'],
+  },
 };
 
 export function speechLevel(status: SpeechStatus | undefined): Level {
-  return own(SPEECH, status) ?? { severity: 'none', word: 'No data', detail: '' };
+  const s = own(SPEECH, status);
+  return s ? { severity: s.severity, word: t(...s.word), detail: t(...s.detail) } : { severity: 'none', word: t('No data', 'データなし'), detail: '' };
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** `unchecked` as `ResidentSignals.unchecked`; undefined when nobody has said. */
 export function checkedLevel(unchecked: number | undefined): Level {
-  if (unchecked === undefined) return { severity: 'none', word: 'Not known', detail: '' };
-  if (unchecked <= 0) return { severity: 'good', word: 'All checked', detail: 'Hachi finished checking every recent call.' };
+  if (unchecked === undefined) return { severity: 'none', word: t('Not known', '不明'), detail: '' };
+  if (unchecked <= 0) {
+    return { severity: 'good', word: t('All checked', 'すべて確認済み'), detail: t('Hachi finished checking every recent call.', 'Hachi は最近の通話をすべて確認しました。') };
+  }
   return {
     severity: 'system',
-    word: `${unchecked} not checked`,
-    detail: `${plural(unchecked, 'recent call')} not fully checked. That is not the same as nothing wrong.`,
+    word: t(`${unchecked} not checked`, `未確認 ${unchecked} 件`),
+    detail: t(
+      `${plural(unchecked, 'recent call')} not fully checked. That is not the same as nothing wrong.`,
+      `最近の通話 ${unchecked} 件の確認が終わっていません。問題がないという意味ではありません。`,
+    ),
   };
 }
 
 const TZ = 'Asia/Tokyo';
 const DAY = 86_400_000;
 const localDate = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d);
-const clock = (d: Date) => new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
+const clock = (d: Date) => new Intl.DateTimeFormat(dateLocale(), { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
 const dayMs = (date: string) => Date.parse(`${date}T00:00:00Z`);
 const shiftDate = (date: string, days: number) => new Date(dayMs(date) + days * DAY).toISOString().slice(0, 10);
 
@@ -106,7 +137,7 @@ function daysSince(iso: string, now: Date): number {
 
 function reachedOn(iso: string, now: Date): string {
   const days = daysSince(iso, now);
-  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : dayLabel(localDate(new Date(iso)));
+  return days <= 0 ? t('today', '今日') : days === 1 ? t('yesterday', '昨日') : dayLabel(localDate(new Date(iso)));
 }
 
 /** `ReachSummary`, or an `UnreachedResident`, whose `missedDays` older servers leave out. */
@@ -118,41 +149,68 @@ export type ReachInput = Pick<ReachSummary, 'lastReachedAt' | 'ourFault'> & { mi
  * counts today before today's call is due.
  */
 export function reachLevel(reach: ReachInput | undefined, now: Date): Level {
-  if (!reach) return { severity: 'none', word: 'No call data', detail: '' };
+  if (!reach) return { severity: 'none', word: t('No call data', '通話データなし'), detail: '' };
   const last = reach.lastReachedAt;
   const missed = reach.missedDays ?? (last ? daysSince(last, now) : null);
-  const detail = last ? `Last reached ${reachedOn(last, now)} at ${clock(new Date(last))}.` : 'No call has connected recently.';
+  const detail = last
+    ? t(`Last reached ${reachedOn(last, now)} at ${clock(new Date(last))}.`, `最後につながったのは ${reachedOn(last, now)} ${clock(new Date(last))} です。`)
+    : t('No call has connected recently.', '最近つながった通話はありません。');
   if (reach.ourFault && missed !== 0) {
-    return { severity: 'system', word: 'Call failed (our side)', detail: `The last check-in failed on our side, so nothing is known about them. ${detail}` };
+    return {
+      severity: 'system',
+      word: t('Call failed (our side)', '通話失敗（システム側）'),
+      detail: t(
+        `The last check-in failed on our side, so nothing is known about them. ${detail}`,
+        `直近の電話はシステム側の不具合で失敗したため、ご様子はわかっていません。${detail}`,
+      ),
+    };
   }
-  if (missed === null) return { severity: 'none', word: 'Not reached', detail };
-  if (missed <= 0) return last ? { severity: 'good', word: `Reached ${reachedOn(last, now)}`, detail } : { severity: 'none', word: 'No calls yet', detail };
-  return { severity: missed === 1 ? 'soon' : missed === 2 ? 'today' : 'emergency', word: `No call for ${plural(missed, 'day')}`, detail };
+  if (missed === null) return { severity: 'none', word: t('Not reached', '未接続'), detail };
+  if (missed <= 0) {
+    return last
+      ? { severity: 'good', word: t(`Reached ${reachedOn(last, now)}`, `通話済み（${reachedOn(last, now)}）`), detail }
+      : { severity: 'none', word: t('No calls yet', 'まだ通話なし'), detail };
+  }
+  return {
+    severity: missed === 1 ? 'soon' : missed === 2 ? 'today' : 'emergency',
+    word: t(`No call for ${plural(missed, 'day')}`, `${missed} 日間通話なし`),
+    detail,
+  };
 }
 
 export type IndicatorKey = LifeDomain | 'speech' | 'calls' | 'checked';
 
-const WHAT: Record<IndicatorKey, string> = {
-  body: 'Pain, tired, unwell, a fall',
-  food: 'Ate little, skipped meals, not drinking',
-  sleep: 'Slept badly, up at night',
-  mood: 'Low, worried, lonely',
-  social: 'Contact with family or friends',
-  activity: 'Went out, hobbies, chores',
-  speech: 'How they answer, against their usual',
-  calls: 'When a call last got through',
-  checked: 'Whether Hachi finished checking recent calls',
+const WHAT: Record<IndicatorKey, [string, string]> = {
+  body: ['Pain, tired, unwell, a fall', '痛み、疲れ、体調不良、転倒'],
+  food: ['Ate little, skipped meals, not drinking', '食が細い、食事を抜いた、水分が少ない'],
+  sleep: ['Slept badly, up at night', '眠れない、夜中に起きる'],
+  mood: ['Low, worried, lonely', '落ち込み、不安、寂しさ'],
+  social: ['Contact with family or friends', '家族や友人との交流'],
+  activity: ['Went out, hobbies, chores', '外出、趣味、家事'],
+  speech: ['How they answer, against their usual', '受け答えの様子（いつもと比べて）'],
+  calls: ['When a call last got through', '最後に電話がつながった日時'],
+  checked: ['Whether Hachi finished checking recent calls', 'Hachi が最近の通話を確認し終えたか'],
 };
 
-const NAMES: { key: IndicatorKey; label: string }[] = [
-  ...LIFE_DOMAINS,
-  { key: 'speech', label: 'Speech' },
-  { key: 'calls', label: 'Calls' },
-  { key: 'checked', label: 'Checked' },
-];
+const OWN_NAMES: Partial<Record<IndicatorKey, [string, string]>> = {
+  speech: ['Speech', '話し方'],
+  calls: ['Calls', '通話'],
+  checked: ['Checked', '確認'],
+};
 
-/** The nine indicators, in the one order every screen uses. */
-export const INDICATORS: readonly { key: IndicatorKey; label: string; what: string }[] = NAMES.map((d) => ({ ...d, what: WHAT[d.key] }));
+const KEYS: IndicatorKey[] = [...LIFE_DOMAINS.map((d) => d.key), 'speech', 'calls', 'checked'];
+
+/** The nine indicators, in the one order every screen uses. Words are read when used, so they follow the language. */
+export const INDICATORS: readonly { readonly key: IndicatorKey; readonly label: string; readonly what: string }[] = KEYS.map((key) => ({
+  key,
+  get label() {
+    const own = OWN_NAMES[key];
+    return own ? t(...own) : (LIFE_DOMAINS.find((d) => d.key === key)?.label ?? key);
+  },
+  get what() {
+    return t(...WHAT[key]);
+  },
+}));
 
 export interface Indicator extends Level {
   key: IndicatorKey;
@@ -160,11 +218,13 @@ export interface Indicator extends Level {
 }
 
 function lifeLevel(s: ResidentSignals, key: LifeDomain, now: Date, shareMood: boolean): Level {
-  if (key === 'mood' && !shareMood) return { severity: 'none', word: 'Not shared', detail: 'Mood is shown only with their agreement.' };
-  if (s.latestCallAt === null) return { severity: 'none', word: 'No call', detail: 'No call has connected recently.' };
-  const from = s.latestCallAt ? `${latestCallLabel(s.latestCallAt, now)}.` : '';
+  if (key === 'mood' && !shareMood) {
+    return { severity: 'none', word: t('Not shared', '共有なし'), detail: t('Mood is shown only with their agreement.', '気分は、ご本人の同意がある場合のみ表示します。') };
+  }
+  if (s.latestCallAt === null) return { severity: 'none', word: t('No call', '通話なし'), detail: t('No call has connected recently.', '最近つながった通話はありません。') };
+  const from = s.latestCallAt ? `${latestCallLabel(s.latestCallAt, now)}${t('.', '。')}` : '';
   if (s.domains) return domainLevel(s.domains[key], from);
-  return s.domains === null ? { severity: 'none', word: STATES.nodata.word, detail: from } : { severity: 'none', word: 'No data', detail: '' };
+  return s.domains === null ? { severity: 'none', word: STATES.nodata.word, detail: from } : { severity: 'none', word: t('No data', 'データなし'), detail: '' };
 }
 
 /**
@@ -186,12 +246,17 @@ export function buildIndicators(signals: ResidentSignals | undefined, now: Date,
 export function compactIndicators(list: readonly Indicator[]): { attention: Indicator[]; summary: { text: string; detail: string } | null } {
   const fine = list.filter((i) => i.severity === 'good');
   const unknown = list.filter((i) => i.severity === 'none');
-  const names = (l: Indicator[]) => l.map((i) => i.label).join(', ');
-  const parts = [fine.length && `${fine.length} fine`, unknown.length && `${unknown.length} no data`].filter(Boolean);
-  const detail = [fine.length && `Fine: ${names(fine)}.`, unknown.length && `No data: ${names(unknown)}.`].filter(Boolean);
+  const names = (l: Indicator[]) => l.map((i) => i.label).join(t(', ', '、'));
+  const ja = getLang() === 'ja';
+  const parts = ja
+    ? [fine.length && `良好 ${fine.length}`, unknown.length && `データなし ${unknown.length}`].filter(Boolean)
+    : [fine.length && `${fine.length} fine`, unknown.length && `${unknown.length} no data`].filter(Boolean);
+  const detail = ja
+    ? [fine.length && `良好：${names(fine)}。`, unknown.length && `データなし：${names(unknown)}。`].filter(Boolean)
+    : [fine.length && `Fine: ${names(fine)}.`, unknown.length && `No data: ${names(unknown)}.`].filter(Boolean);
   return {
     attention: list.filter((i) => i.severity !== 'good' && i.severity !== 'none'),
-    summary: parts.length ? { text: parts.join(' · '), detail: detail.join(' ') } : null,
+    summary: parts.length ? { text: parts.join(' · '), detail: detail.join(ja ? '' : ' ') } : null,
   };
 }
 

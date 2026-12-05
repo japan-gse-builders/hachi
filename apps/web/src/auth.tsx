@@ -23,6 +23,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { useLocation } from 'react-router';
 import { sectionOf } from './signin';
 import { sendInvitationLink } from './invitations';
+import { t } from './i18n';
 
 const env = import.meta.env;
 const config = {
@@ -60,7 +61,7 @@ function migrateSharedSession(): Promise<void> {
     await shared.authStateReady();
     const user = shared.currentUser;
     if (!user) return;
-    const claims = await user.getIdTokenResult().then((t) => t.claims).catch(() => null);
+    const claims = await user.getIdTokenResult().then((result) => result.claims).catch(() => null);
     const target = auths[claims?.role === 'staff' ? 'staff' : 'family'];
     await target.authStateReady();
     if (!target.currentUser) await updateCurrentUser(target, user);
@@ -101,7 +102,7 @@ interface SideState {
 const Ctx = createContext<Record<Role, SideState> | null>(null);
 
 function requireAuth(side: Role) {
-  if (!auths) throw new Error('Sign-in is not configured');
+  if (!auths) throw new Error(t('Sign-in is not configured', 'サインインが設定されていません'));
   return auths[side];
 }
 
@@ -136,7 +137,7 @@ export function useStaffSession() {
   if (!sides) throw new Error('AuthProvider is missing');
   const { user } = sides.staff;
   const token = useCallback(async () => {
-    if (!user) throw new Error('Sign in first');
+    if (!user) throw new Error(t('Sign in first', '先にサインインしてください'));
     return user.getIdToken();
   }, [user]);
   const signOutStaff = useCallback(async () => {
@@ -154,7 +155,7 @@ export function useAuth(): Session {
   const { user, role } = sides[side];
   // Pages fetch in effects keyed on `token`, so it must only change when the signed-in user does.
   const token = useCallback(async () => {
-    if (!user) throw new Error('Sign in first');
+    if (!user) throw new Error(t('Sign in first', '先にサインインしてください'));
     return user.getIdToken();
   }, [user]);
   return {
@@ -189,7 +190,7 @@ export function useAuth(): Session {
     // address has to go through verification instead of the link we already have to hand.
     confirmEmail: async () => {
       const current = requireAuth(side).currentUser;
-      if (!current) throw new Error('Sign in first');
+      if (!current) throw new Error(t('Sign in first', '先にサインインしてください'));
       await sendEmailVerification(current, { url: `${window.location.origin}${side === 'staff' ? '/staff/welcome' : '/family'}` });
     },
     isSignInLink: (href) => Boolean(auths && isSignInWithEmailLink(auths[side], href)),
@@ -201,7 +202,7 @@ export function useAuth(): Session {
     hasPassword: Boolean(user?.providerData.some((p) => p.providerId === 'password')),
     changePassword: async (current, next) => {
       const account = requireAuth(side).currentUser;
-      if (!account?.email) throw new Error('Sign in first');
+      if (!account?.email) throw new Error(t('Sign in first', '先にサインインしてください'));
       await reauthenticateWithCredential(account, EmailAuthProvider.credential(account.email, current));
       await updatePassword(account, next);
     },

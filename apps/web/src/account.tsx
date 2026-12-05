@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, ORG_UNAVAILABLE_EVENT, SESSION_REVOKED_EVENT, setActiveOrg } from './api';
 import { useStaffSession } from './auth';
+import { t } from './i18n';
 import { chooseOrg, orgStorageKey, usableMemberships, type Me, type MembershipSummary } from './orgs';
 
 interface AccountState {
@@ -52,7 +53,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       return next;
     } catch (err) {
       // A page already showing keeps showing; only a first load that fails has nothing else to show.
-      if (!loaded.current) setError(err instanceof Error ? err.message : 'Could not load your account');
+      if (!loaded.current) setError(err instanceof Error ? err.message : t('Could not load your account', 'アカウント情報を読み込めませんでした'));
       return null;
     }
   }, [uid, token]);

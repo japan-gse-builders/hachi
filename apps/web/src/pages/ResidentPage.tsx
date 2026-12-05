@@ -5,11 +5,12 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { CallConsentField } from '../components/CallConsentField';
 import { readResidentForm, ResidentFields } from '../components/ResidentFields';
+import { t } from '../i18n';
 import { PRIVACY_NOTICE } from '../privacy';
 import { useDocumentTitle } from '../title';
 
 export function ResidentPage() {
-  useDocumentTitle('Add a patient');
+  useDocumentTitle(t('Add a patient', '利用者を追加'));
   const { token } = useAuth();
   const { current } = useAccount();
   const navigate = useNavigate();
@@ -31,7 +32,7 @@ export function ResidentPage() {
       await api('/api/residents', await token(), { method: 'POST', body: JSON.stringify(body) });
       void navigate('/staff/residents', { state: { added: body.name } });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save this patient');
+      setError(err instanceof Error ? err.message : t('Could not save this patient', 'この利用者を保存できませんでした'));
       // Everything typed stays in the form; only the message is new, so that is where focus goes.
       requestAnimationFrame(() => errorRef.current?.focus());
     } finally {
@@ -41,16 +42,16 @@ export function ResidentPage() {
 
   return (
     <div className="stack page narrow">
-      <p className="back-link"><Link to="/staff/residents"><span aria-hidden="true">← </span>Back to patients</Link></p>
+      <p className="back-link"><Link to="/staff/residents"><span aria-hidden="true">← </span>{t('Back to patients', '利用者一覧に戻る')}</Link></p>
       {/* These are the resident's details, not the signed-in staff member's, so the browser should not fill them. */}
       <form className="card stack resident-form" autoComplete="off" onSubmit={(e) => void submit(e)}>
-        <h1>Add a patient</h1>
-        <p className="meta">Fields marked optional can be left empty. Phone numbers include the country code, such as +81 90 1234 5678.</p>
+        <h1>{t('Add a patient', '利用者を追加')}</h1>
+        <p className="meta">{t('Fields marked optional can be left empty. Phone numbers include the country code, such as +81 90 1234 5678.', '「任意」の欄は空欄のままでかまいません。電話番号は +81 90 1234 5678 のように国番号から入力してください。')}</p>
         <ResidentFields timeZone={current?.timeZone} />
         <CallConsentField />
         {error && <p ref={errorRef} className="error" role="alert" tabIndex={-1}>{error}</p>}
         <div className="row form-actions">
-          <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save patient'}</button>
+          <button type="submit" disabled={busy}>{busy ? t('Saving…', '保存中…') : t('Save patient', '利用者を保存')}</button>
         </div>
       </form>
     </div>

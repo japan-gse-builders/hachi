@@ -1,4 +1,5 @@
 import { cellState, dayLabel, dayOfMonth, LEGEND, LIFE_DOMAINS, STATES, type CellState, type FamilyDay } from '../glance';
+import { t } from '../i18n';
 import { FamilyCell, FamilyLegend } from './FamilyGlance';
 
 type Area = (typeof LIFE_DOMAINS)[number];
@@ -7,12 +8,13 @@ function range(days: readonly FamilyDay[]): string {
   const first = days[0];
   const last = days.at(-1);
   if (!first || !last) return '';
-  return first === last ? dayLabel(first.date) : `${dayLabel(first.date)} – ${dayLabel(last.date)}`;
+  return first === last ? dayLabel(first.date) : `${dayLabel(first.date)}${t(' – ', '〜')}${dayLabel(last.date)}`;
 }
 
 /** A day without a call that got through is one tall cell down every area, not six identical ones. */
 function DayTable({ days, areas, todayNote }: { days: readonly FamilyDay[]; areas: readonly Area[]; todayNote: string }) {
-  const at = (d: FamilyDay) => (d.isToday ? `Today, ${dayLabel(d.date)}` : dayLabel(d.date));
+  const at = (d: FamilyDay) => (d.isToday ? t(`Today, ${dayLabel(d.date)}`, `今日（${dayLabel(d.date)}）`) : dayLabel(d.date));
+  const sep = t(': ', '：');
   const cls = (d: FamilyDay, end: boolean) => [d.isToday && 'is-today', d.isToday && end && 'is-end'].filter(Boolean).join(' ') || undefined;
   return (
     <table className="family-grid">
@@ -26,9 +28,9 @@ function DayTable({ days, areas, todayNote }: { days: readonly FamilyDay[]; area
           <td />
           {days.map((d) => (
             <th scope="col" key={d.date} className={cls(d, false)}>
-              {d.isToday && <span className="family-today-tab">Today</span>}
+              {d.isToday && <span className="family-today-tab">{t('Today', '今日')}</span>}
               <span aria-hidden="true">{dayOfMonth(d.date)}</span>
-              <span className="sr-only">{d.isToday ? `, ${dayLabel(d.date)}` : dayLabel(d.date)}</span>
+              <span className="sr-only">{d.isToday ? t(`, ${dayLabel(d.date)}`, `（${dayLabel(d.date)}）`) : dayLabel(d.date)}</span>
             </th>
           ))}
         </tr>
@@ -40,17 +42,17 @@ function DayTable({ days, areas, todayNote }: { days: readonly FamilyDay[]; area
             {days.map((d) => {
               if (d.kind !== 'reached') {
                 if (row > 0) return null;
-                const note = d.isToday && d.kind === 'notyet' && todayNote ? ` ${todayNote}` : '';
+                const note = d.isToday && d.kind === 'notyet' && todayNote ? t(` ${todayNote}`, todayNote) : '';
                 return (
                   <td key={d.date} rowSpan={areas.length} className={['family-gap', cls(d, true)].filter(Boolean).join(' ')}>
-                    <FamilyCell state={d.kind} label={`${at(d)}: ${STATES[d.kind].word}.${note}`} tall />
+                    <FamilyCell state={d.kind} label={`${at(d)}${sep}${STATES[d.kind].word}${t('.', '。')}${note}`} tall />
                   </td>
                 );
               }
               const state = cellState(d, a.key);
               return (
                 <td key={d.date} className={cls(d, row === areas.length - 1)}>
-                  <FamilyCell state={state} label={`${a.label}, ${at(d)}: ${STATES[state].word}`} />
+                  <FamilyCell state={state} label={t(`${a.label}, ${at(d)}: ${STATES[state].word}`, `${at(d)}の${a.label}：${STATES[state].word}`)} />
                 </td>
               );
             })}
@@ -73,7 +75,7 @@ export function FamilyTwoWeeks({ days, shareMood, name, todayNote }: { days: rea
   const today = days.at(-1);
   return (
     <section className="card family-weeks" aria-labelledby="family-weeks-heading">
-      <h2 id="family-weeks-heading">The last two weeks at a glance</h2>
+      <h2 id="family-weeks-heading">{t('The last two weeks at a glance', 'この 2 週間のご様子')}</h2>
       <div className="family-grid-wide">
         <DayTable days={days} areas={areas} todayNote={todayNote} />
       </div>
@@ -83,7 +85,10 @@ export function FamilyTwoWeeks({ days, shareMood, name, todayNote }: { days: rea
       {today?.isToday && today.kind === 'notyet' && todayNote && <p className="family-today-note">{todayNote}</p>}
       <FamilyLegend states={legend} />
       <p className="meta">
-        &quot;Not talked about&quot; does not mean all is well.{!shareMood && ` Mood is shared only if ${name} agrees, so it is not shown.`}
+        {t(
+          <>&quot;Not talked about&quot; does not mean all is well.{!shareMood && ` Mood is shared only if ${name} agrees, so it is not shown.`}</>,
+          <>「話に出なかった」は、問題がないという意味ではありません。{!shareMood && `気分は ${name} さんの同意がある場合だけ共有されるため、表示していません。`}</>,
+        )}
       </p>
     </section>
   );

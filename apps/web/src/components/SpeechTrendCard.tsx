@@ -1,12 +1,13 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { t } from '../i18n';
 import { speechLevel } from '../signals';
 import {
   exclusionLabel,
   formatDay,
   plotChart,
   shortValue,
-  SPEECH_FEATURES,
   speechCharts,
+  speechFeatures,
   speechOverall,
   speechProgress,
   type FeatureChart,
@@ -44,7 +45,12 @@ const STEP: Record<string, (i: number, last: number) => number> = {
   End: (_, last) => last,
 };
 
-function Chart({ chart, name }: { chart: FeatureChart; name: string }) {
+/** The resident as Japanese refers to them in running text. */
+const whoJa = (name: string | undefined) => (name ? `${name}さん` : 'ご本人');
+
+const usualFor = (name: string | undefined) => t(`Usual for ${name ?? 'them'}`, `${whoJa(name)}のいつもの範囲`);
+
+function Chart({ chart, name }: { chart: FeatureChart; name: string | undefined }) {
   const [box, measured] = useWidth();
   const width = Math.max(measured, 240);
   const plot = plotChart(chart, width, width < 420 ? 200 : 236);
@@ -90,11 +96,11 @@ function Chart({ chart, name }: { chart: FeatureChart; name: string }) {
       </p>
       <div className="speech-plot" ref={box} onMouseLeave={() => setOpen((o) => (hits.current[o ?? -1] === document.activeElement ? o : null))}>
         <svg className="speech-svg" width={plot.width} height={plot.height} viewBox={`0 0 ${plot.width} ${plot.height}`} aria-hidden="true" focusable="false">
-          {plot.yTicks.map((t) => (
-            <g key={t.label}>
-              <line className="speech-grid" x1={plot.left} x2={plot.right} y1={t.y} y2={t.y} />
-              <text className="speech-tick" x={plot.left - 8} y={t.y} dy="0.35em" textAnchor="end">
-                {t.label}
+          {plot.yTicks.map((tick) => (
+            <g key={tick.label}>
+              <line className="speech-grid" x1={plot.left} x2={plot.right} y1={tick.y} y2={tick.y} />
+              <text className="speech-tick" x={plot.left - 8} y={tick.y} dy="0.35em" textAnchor="end">
+                {tick.label}
               </text>
             </g>
           ))}
@@ -103,7 +109,7 @@ function Chart({ chart, name }: { chart: FeatureChart; name: string }) {
               <rect className="speech-usual" x={plot.left} y={plot.band.y} width={plot.right - plot.left} height={Math.max(plot.band.height, 2)} />
               <line className="speech-usual-mean" x1={plot.left} x2={plot.right} y1={plot.band.mean} y2={plot.band.mean} />
               <text className="speech-usual-label" x={plot.left + 8} y={bandLabelY}>
-                Usual for {name}
+                {usualFor(name)}
               </text>
             </>
           )}
@@ -117,13 +123,20 @@ function Chart({ chart, name }: { chart: FeatureChart; name: string }) {
             }
             return <circle key={p.callId} className="speech-dot" cx={p.x} cy={p.y} r={big ? 7.5 : 5.5} />;
           })}
-          {plot.xTicks.map((t) => (
-            <text key={t.x} className="speech-tick" x={t.x} y={plot.height - 8} textAnchor={t.anchor}>
-              {t.label}
+          {plot.xTicks.map((tick) => (
+            <text key={tick.x} className="speech-tick" x={tick.x} y={plot.height - 8} textAnchor={tick.anchor}>
+              {tick.label}
             </text>
           ))}
         </svg>
-        <div className="speech-hits" role="group" aria-label={`${chart.title}, one button per call. Use the arrow keys to move between calls.`}>
+        <div
+          className="speech-hits"
+          role="group"
+          aria-label={t(
+            `${chart.title}, one button per call. Use the arrow keys to move between calls.`,
+            `${chart.title}。通話ごとにボタンがあります。矢印キーで通話を移動できます。`,
+          )}
+        >
           {plot.points.map((p, i) => (
             <button
               key={p.callId}
@@ -160,29 +173,34 @@ function Chart({ chart, name }: { chart: FeatureChart; name: string }) {
               {formatDay(tip.at)} · {tip.shown}
             </strong>
             <span>
-              {tip.note ? tip.note.charAt(0).toUpperCase() + tip.note.slice(1) : 'No usual range to compare with'}
-              {tip.side && chart.rangeText ? ` (usual ${chart.rangeText})` : ''}
+              {tip.note ? tip.note.charAt(0).toUpperCase() + tip.note.slice(1) : t('No usual range to compare with', '比べるいつもの範囲がありません')}
+              {tip.side && chart.rangeText ? t(` (usual ${chart.rangeText})`, `（いつもは ${chart.rangeText}）`) : ''}
             </span>
           </div>
         )}
       </div>
-      <ul className="speech-key" aria-label="Key">
-        <li><span className="speech-key-band" aria-hidden="true" />Usual for {name}</li>
-        <li><span className="speech-key-dot" aria-hidden="true" />Within usual</li>
-        <li><span className="speech-key-out" aria-hidden="true" />Outside usual</li>
-        {chart.points.some((p) => !p.counted) && <li><span className="speech-key-skip" aria-hidden="true" />Not counted</li>}
+      <ul className="speech-key" aria-label={t('Key', '凡例')}>
+        <li><span className="speech-key-band" aria-hidden="true" />{usualFor(name)}</li>
+        <li><span className="speech-key-dot" aria-hidden="true" />{t('Within usual', 'いつもの範囲内')}</li>
+        <li><span className="speech-key-out" aria-hidden="true" />{t('Outside usual', 'いつもの範囲外')}</li>
+        {chart.points.some((p) => !p.counted) && <li><span className="speech-key-skip" aria-hidden="true" />{t('Not counted', '対象外')}</li>}
       </ul>
       <p className="meta">{chart.summary}</p>
     </figure>
   );
 }
 
-function Progress({ progress, name }: { progress: SpeechProgress; name: string }) {
+function Progress({ progress, name }: { progress: SpeechProgress; name: string | undefined }) {
   const { collected, needed, stalled } = progress;
   const level = speechLevel('no_baseline');
+  const who = name ?? 'them';
   return (
     <div className="speech-progress">
-      <SeverityChip spoken={false} severity={level.severity} label={`Usual range: ${collected} of ${needed} calls collected`} />
+      <SeverityChip
+        spoken={false}
+        severity={level.severity}
+        label={t(`Usual range: ${collected} of ${needed} calls collected`, `いつもの範囲：${needed} 回中 ${collected} 回の通話を収集済み`)}
+      />
       <ol className="speech-progress-cells" aria-hidden="true">
         {Array.from({ length: needed }, (_, i) => (
           <li key={i} className={i < collected ? 'is-done' : undefined} />
@@ -190,39 +208,50 @@ function Progress({ progress, name }: { progress: SpeechProgress; name: string }
       </ol>
       <p className="meta">
         {stalled
-          ? `The usual range is set from calls in ${name}'s first 4 weeks, and too few of those could be used. Until there is one, nothing is compared and no chart is drawn.`
-          : `Hachi learns how ${name} usually speaks from the first ${needed} usable calls. Until then there is nothing to compare with, so no chart is drawn. ${needed - collected} more to go.`}
+          ? t(
+              `The usual range is set from calls in ${who}'s first 4 weeks, and too few of those could be used. Until there is one, nothing is compared and no chart is drawn.`,
+              `いつもの範囲は${whoJa(name)}の最初の 4 週間の通話から決まりますが、そのうち使える通話が少なすぎました。範囲が決まるまでは比較せず、グラフも表示しません。`,
+            )
+          : t(
+              `Hachi learns how ${who} usually speaks from the first ${needed} usable calls. Until then there is nothing to compare with, so no chart is drawn. ${needed - collected} more to go.`,
+              `Hachi は最初の使える通話 ${needed} 回から、${whoJa(name)}のいつもの話し方を学びます。それまでは比べる基準がないため、グラフは表示しません。あと ${needed - collected} 回です。`,
+            )}
       </p>
     </div>
   );
 }
 
 function Numbers({ trend }: { trend: SpeechPoint[] }) {
+  const features = speechFeatures();
   return (
     <details className="disclosure">
-      <summary>Numbers for each call</summary>
-      <div className="table-scroll disclosure-body" role="region" aria-label="Speech numbers for each call" tabIndex={0}>
+      <summary>{t('Numbers for each call', '通話ごとの数値')}</summary>
+      <div className="table-scroll disclosure-body" role="region" aria-label={t('Speech numbers for each call', '通話ごとの話し方の数値')} tabIndex={0}>
         <table className="speech-table">
           <thead>
             <tr>
-              <th scope="col">Call</th>
-              {SPEECH_FEATURES.map((f) => (
+              <th scope="col">{t('Call', '通話')}</th>
+              {features.map((f) => (
                 <th key={f.key} scope="col">
                   {f.title} <span className="meta">{f.unit}</span>
                 </th>
               ))}
-              <th scope="col">Counted</th>
+              <th scope="col">{t('Counted', '比較に使用')}</th>
             </tr>
           </thead>
           <tbody>
             {[...trend].reverse().map((p) => (
               <tr key={p.callId}>
                 <th scope="row">{formatDay(p.at)}</th>
-                {SPEECH_FEATURES.map((f) => {
+                {features.map((f) => {
                   const v = p.features[f.key];
                   return <td key={f.key}>{v === null || v === undefined ? '—' : shortValue(f.key, v)}</td>;
                 })}
-                <td>{p.usable === false ? `No: ${exclusionLabel(p.exclusionReasons)}` : 'Yes'}</td>
+                <td>
+                  {p.usable === false
+                    ? t(`No: ${exclusionLabel(p.exclusionReasons)}`, `いいえ（${exclusionLabel(p.exclusionReasons)}）`)
+                    : t('Yes', 'はい')}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -237,7 +266,7 @@ function Numbers({ trend }: { trend: SpeechPoint[] }) {
  * says where the latest call stands; the chart opens on the first that moved. With no usual range
  * yet it shows how far along the range is instead of a chart, so a few early calls never look alarming.
  */
-export function SpeechTrendCard({ trend, baseline, name = 'them' }: { trend: SpeechPoint[]; baseline: SpeechBaseline | null | undefined; name?: string }) {
+export function SpeechTrendCard({ trend, baseline, name }: { trend: SpeechPoint[]; baseline: SpeechBaseline | null | undefined; name?: string }) {
   const charts = speechCharts(trend, baseline).filter((c) => c.points.length > 0);
   const progress = speechProgress(trend, baseline);
   const overall = speechLevel(speechOverall(charts));
@@ -250,20 +279,23 @@ export function SpeechTrendCard({ trend, baseline, name = 'them' }: { trend: Spe
   return (
     <section className="card stack case-speech" aria-labelledby={headingId}>
       <div className="cluster case-card-head">
-        <h2 id={headingId}>Speech over time</h2>
+        <h2 id={headingId}>{t('Speech over time', '話し方の推移')}</h2>
         <SeverityChip spoken={false} severity={overall.severity} label={overall.word} detail={overall.detail} />
       </div>
       {!progress && (
         <p>
           {moved.length
-            ? `Changed in the latest call: ${moved.map((c) => c.title).join(', ')}.`
+            ? t(`Changed in the latest call: ${moved.map((c) => c.title).join(', ')}.`, `直近の通話で変化があった項目：${moved.map((c) => c.title).join('、')}。`)
             : baseline
-              ? 'The latest call is within the usual range for every measure.'
-              : 'No usual range yet.'}
+              ? t('The latest call is within the usual range for every measure.', '直近の通話は、すべての項目でいつもの範囲内でした。')
+              : t('No usual range yet.', 'いつもの範囲はまだありません。')}
           {baseline && (
             <span className="meta">
               {' '}
-              Usual range from {baseline.callCount} calls, {formatDay(baseline.from)} to {formatDay(baseline.to)}.
+              {t(
+                `Usual range from ${baseline.callCount} calls, ${formatDay(baseline.from)} to ${formatDay(baseline.to)}.`,
+                `いつもの範囲は ${formatDay(baseline.from)}〜${formatDay(baseline.to)} の通話 ${baseline.callCount} 回から決めています。`,
+              )}
             </span>
           )}
         </p>
@@ -272,19 +304,21 @@ export function SpeechTrendCard({ trend, baseline, name = 'them' }: { trend: Spe
         <Progress progress={progress} name={name} />
       ) : (
         <>
-          <ul className="speech-picks" aria-label="Measures. Choose one to see it over time.">
+          <ul className="speech-picks" aria-label={t('Measures. Choose one to see it over time.', '項目。選ぶと推移を表示します。')}>
             {charts.map((c) => {
               const l = speechLevel(c.status);
               return (
                 <li key={c.key}>
                   <button type="button" className="speech-pick" aria-pressed={pick === c.key} aria-controls={chartId} onClick={() => setPick(pick === c.key ? null : c.key)}>
-                    <SeverityChip spoken={false} severity={l.severity} label={`${c.title}: ${l.word.toLowerCase()}`} detail={c.headline} />
+                    <SeverityChip spoken={false} severity={l.severity} label={t(`${c.title}: ${l.word.toLowerCase()}`, `${c.title}：${l.word}`)} detail={c.headline} />
                   </button>
                 </li>
               );
             })}
           </ul>
-          <div id={chartId}>{chosen ? <Chart key={chosen.key} chart={chosen} name={name} /> : <p className="meta">Choose a measure to see it call by call.</p>}</div>
+          <div id={chartId}>
+            {chosen ? <Chart key={chosen.key} chart={chosen} name={name} /> : <p className="meta">{t('Choose a measure to see it call by call.', '項目を選ぶと、通話ごとの推移を表示します。')}</p>}
+          </div>
         </>
       )}
       <Numbers trend={trend} />

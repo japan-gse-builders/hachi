@@ -3,6 +3,7 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } fr
 import { AccountProvider, useAccount } from './account';
 import { authReady, useAuth, type Role } from './auth';
 import { LoadError, Loading } from './components/States';
+import { LanguageToggle, t, useLang } from './i18n';
 import { AccountPage } from './pages/AccountPage';
 import { ActivityPage } from './pages/ActivityPage';
 import { CasePage } from './pages/CasePage';
@@ -48,7 +49,7 @@ function OrgSwitch() {
   };
   return (
     <label className="org-switch">
-      <span className="sr-only">Organization</span>
+      <span className="sr-only">{t('Organization', '事業所')}</span>
       <select value={current.orgId} onChange={(e) => change(e.target.value)}>
         {usable.map((m) => <option key={m.orgId} value={m.orgId}>{m.orgName}</option>)}
       </select>
@@ -63,28 +64,27 @@ function Shell({ children }: { children: ReactNode }) {
   const staff = Boolean(user) && role === 'staff';
   return (
     <div className="app">
-      <a className="skip-link" href="#main">Skip to content</a>
+      <a className="skip-link" href="#main">{t('Skip to content', '本文へ移動')}</a>
       <header className="top">
         <Link className="brand" to="/">
           <img src="/branding/hachi-logo.png" alt="Hachi" width={1991} height={790} />
         </Link>
         {staff && current && (
-          <nav className="nav" aria-label="Staff">
-            <NavItem to="/staff" label="Action" section={(p) => p.startsWith('/staff/cases/')} />
-            <NavItem to="/staff/residents" label="Patients" section={(p) => p.startsWith('/staff/residents/')} />
-            <NavItem to="/staff/team" label="Team" section={(p) => p === '/staff/organization' || p === '/staff/activity'} />
+          <nav className="nav" aria-label={t('Staff', 'スタッフ')}>
+            <NavItem to="/staff" label={t('Action', '対応')} section={(p) => p.startsWith('/staff/cases/')} />
+            <NavItem to="/staff/residents" label={t('Patients', '利用者')} section={(p) => p.startsWith('/staff/residents/')} />
+            <NavItem to="/staff/team" label={t('Team', 'チーム')} section={(p) => p === '/staff/organization' || p === '/staff/activity'} />
           </nav>
         )}
-        {user && (
-          <div className="account-bar">
-            {staff && <OrgSwitch />}
-            {staff && <Link to="/staff/account" aria-current={pathname === '/staff/account' ? 'page' : undefined}>Account</Link>}
-            <button className="ghost sign-out" type="button" onClick={() => void signOut()}>Sign out</button>
-          </div>
-        )}
+        <div className="account-bar">
+          {staff && <OrgSwitch />}
+          {staff && <Link to="/staff/account" aria-current={pathname === '/staff/account' ? 'page' : undefined}>{t('Account', 'アカウント')}</Link>}
+          <LanguageToggle />
+          {user && <button className="ghost sign-out" type="button" onClick={() => void signOut()}>{t('Sign out', 'サインアウト')}</button>}
+        </div>
       </header>
       <main id="main" className="app-main" tabIndex={-1}>{children}</main>
-      <footer className="footer"><Link to="/privacy">Privacy and support</Link></footer>
+      <footer className="footer"><Link to="/privacy">{t('Privacy and support', 'プライバシーとサポート')}</Link></footer>
     </div>
   );
 }
@@ -100,8 +100,8 @@ function Guard({ role, children }: { role: Role; children: ReactNode }) {
     return (
       <p className="card narrow centered">
         {role === 'staff'
-          ? 'This page is for the care team. Sign out and sign in with a staff account.'
-          : 'You are signed in as care staff. Family pages are for family contacts.'}
+          ? t('This page is for the care team. Sign out and sign in with a staff account.', 'このページはケアチーム向けです。サインアウトして、スタッフのアカウントでサインインしてください。')
+          : t('You are signed in as care staff. Family pages are for family contacts.', 'ケアスタッフとしてサインインしています。家族向けのページは家族の連絡先の方向けです。')}
       </p>
     );
   }
@@ -115,13 +115,26 @@ function Guard({ role, children }: { role: Role; children: ReactNode }) {
 function UnverifiedNotice({ orgName }: { orgName: string }) {
   return (
     <div className="notice unverified-notice" role="status">
-      <p>
-        <strong>Hachi has not verified {orgName} yet.</strong> You can set up your team and patients now. Hachi will not call patients,
-        send alerts or show patients to their family until it has.
-      </p>
-      <p>
-        To get verified, contact Hachi support (<Link to="/privacy">Privacy and support</Link>).
-      </p>
+      {t(
+        <>
+          <p>
+            <strong>Hachi has not verified {orgName} yet.</strong> You can set up your team and patients now. Hachi will not call patients,
+            send alerts or show patients to their family until it has.
+          </p>
+          <p>
+            To get verified, contact Hachi support (<Link to="/privacy">Privacy and support</Link>).
+          </p>
+        </>,
+        <>
+          <p>
+            <strong>Hachi はまだ {orgName} を確認していません。</strong>チームと利用者の登録は今すぐ始められます。確認が済むまで、Hachi は利用者への電話、
+            通知の送信、家族への利用者の表示を行いません。
+          </p>
+          <p>
+            確認を受けるには、Hachi サポートにご連絡ください（<Link to="/privacy">プライバシーとサポート</Link>）。
+          </p>
+        </>,
+      )}
     </div>
   );
 }
@@ -131,8 +144,12 @@ function DemoNotice({ orgName }: { orgName: string }) {
   return (
     <div className="notice demo-notice" role="status">
       <p>
-        <strong>{orgName} is a demo organization.</strong> Hachi rings and messages only its registered test phones, does not make
-        the daily call, and shows phone numbers masked.
+        {t(
+          <><strong>{orgName} is a demo organization.</strong> Hachi rings and messages only its registered test phones, does not make
+          the daily call, and shows phone numbers masked.</>,
+          <><strong>{orgName} はデモ用の事業所です。</strong>Hachi は登録済みのテスト用電話にだけ発信・送信し、毎日の電話は行わず、
+          電話番号は伏せて表示します。</>,
+        )}
       </p>
     </div>
   );
@@ -179,7 +196,7 @@ function OldCaseLink() {
 function AppRoutes() {
   if (!authReady) {
     return (
-      <p className="error">Sign-in is not configured. Set the VITE_FIREBASE_* values and restart.</p>
+      <p className="error">{t('Sign-in is not configured. Set the VITE_FIREBASE_* values and restart.', 'サインインが設定されていません。VITE_FIREBASE_* を設定して再起動してください。')}</p>
     );
   }
   return (
@@ -210,9 +227,11 @@ function AppRoutes() {
 }
 
 export function App() {
+  const { lang } = useLang();
   return (
     <AccountProvider>
-      <Shell>
+      {/* Remounts every screen, so each fetches its words again in the new language. */}
+      <Shell key={lang}>
         <Routes>
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="*" element={<AppRoutes />} />

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { formatWhen } from '../format';
+import { t } from '../i18n';
 import type { IncompleteAnalysis } from '../types';
 import { expiredMediaLabel } from './RecordingPlayer';
 
@@ -26,7 +27,7 @@ export function IncompleteAnalysisList({ items, showResident = true }: { items: 
       await api(`/api/residents/${item.residentId}/calls/${item.callId}/reanalysis`, await token(), { method: 'POST' });
       setRequested((prev) => ({ ...prev, [key]: true }));
     } catch (err) {
-      setErrors((prev) => ({ ...prev, [key]: err instanceof Error ? err.message : 'Could not ask for this call to be analyzed again' }));
+      setErrors((prev) => ({ ...prev, [key]: err instanceof Error ? err.message : t('Could not ask for this call to be analyzed again', 'この通話の再解析を依頼できませんでした') }));
     } finally {
       setBusy(null);
     }
@@ -34,26 +35,26 @@ export function IncompleteAnalysisList({ items, showResident = true }: { items: 
 
   if (!items?.length) return null;
   return (
-    <ul className="gaps" aria-label="Calls that could not be fully checked">
+    <ul className="gaps" aria-label={t('Calls that could not be fully checked', '確認しきれなかった通話')}>
       {items.map((item) => {
         const key = `${item.residentId}/${item.callId}`;
         const pending = item.reanalysisRequested || requested[key];
         return (
           <li key={key}>
             <p className="row">
-              <span className="badge unchecked">Not fully checked</span>
+              <span className="badge unchecked">{t('Not fully checked', '確認未完了')}</span>
               {showResident && <strong>{item.residentName}</strong>}
               <span className="meta">
-                Call on {formatWhen(item.startedAt)} · {item.reasons.join(', ')}
+                {t('Call on', '通話')} {formatWhen(item.startedAt)} · {item.reasons.join(t(', ', '、'))}
               </span>
             </p>
             <p>{item.notChecked}</p>
             <p className="meta">{item.checked}</p>
-            {item.mediaExpired ? <p className="meta">{expiredMediaLabel}</p> : pending ? (
-              <p className="meta" role="status">Asked to analyze again. The result usually appears within about 10 minutes.</p>
+            {item.mediaExpired ? <p className="meta">{expiredMediaLabel()}</p> : pending ? (
+              <p className="meta" role="status">{t('Asked to analyze again. The result usually appears within about 10 minutes.', '再解析を依頼しました。通常 10 分ほどで結果が表示されます。')}</p>
             ) : (
               <button className="ghost" type="button" disabled={busy !== null} onClick={() => void request(item, key)}>
-                {busy === key ? 'Asking…' : 'Analyze again'}
+                {busy === key ? t('Asking…', '依頼中…') : t('Analyze again', '再解析する')}
               </button>
             )}
             {errors[key] && <p className="error" role="alert">{errors[key]}</p>}

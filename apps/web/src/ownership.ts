@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { atLeast, type OrgRole } from './orgs';
 import type { Resident, ResidentOwner } from './types';
 
@@ -15,7 +16,7 @@ export function mayEditDetails(r: Pick<Resident, 'owner'>, uid: string | undefin
 }
 
 export function ownerName(owner: ResidentOwner): string {
-  return owner.name ?? owner.email ?? 'Another member of staff';
+  return owner.name ?? owner.email ?? t('Another member of staff', '別のスタッフ');
 }
 
 /** The limit the API holds to; shown so nobody finds it by being refused. */

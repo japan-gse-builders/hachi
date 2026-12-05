@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import { formatWhen } from '../format';
+import { t } from '../i18n';
 import type { QueueLane } from '../queue';
 import { urgencySeverity } from '../signals';
 import type { QueueItem } from '../types';
@@ -24,13 +25,13 @@ function QueueCaseCard({ item, linkState }: { item: QueueItem; linkState: unknow
         {(assignment || item.status === 'in_progress') && (
           <p className="queue-case-assignment meta">
             <strong>{item.statusLabel}</strong>
-            {assignment ? <> · {assignment.name} · <time dateTime={assignment.claimedAt}>{formatWhen(assignment.claimedAt)} JST</time></> : ' · Unassigned'}
+            {assignment ? <> · {assignment.name} · <time dateTime={assignment.claimedAt}>{formatWhen(assignment.claimedAt)} JST</time></> : t(' · Unassigned', ' · 担当者なし')}
           </p>
         )}
       </div>
       <Link className="button ghost queue-case-action" to={`/staff/cases/${item.caseId}`} state={linkState}
-        aria-label={`Review case for ${item.residentName}, ${item.urgencyLabel}`}>
-        Review case
+        aria-label={t(`Review case for ${item.residentName}, ${item.urgencyLabel}`, `${item.residentName} さんのケースを確認（${item.urgencyLabel}）`)}>
+        {t('Review case', 'ケースを確認')}
       </Link>
     </li>
   );
@@ -41,8 +42,8 @@ export function QueueLanes({ lanes, linkState, revealFolded = false }: { lanes: 
     const heading = (
       <h2 className="queue-lane-title">
         <SeverityMark severity={lane.severity} />
-        {lane.urgency === null ? 'Closed cases' : lane.items[0]!.urgencyLabel}
-        <span className="queue-count-pill">{lane.items.length}<span className="sr-only"> {lane.items.length === 1 ? 'case' : 'cases'}</span></span>
+        {lane.urgency === null ? t('Closed cases', '完了したケース') : lane.items[0]!.urgencyLabel}
+        <span className="queue-count-pill">{lane.items.length}<span className="sr-only"> {t(lane.items.length === 1 ? 'case' : 'cases', '件')}</span></span>
       </h2>
     );
     const list = (

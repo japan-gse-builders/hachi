@@ -1,13 +1,17 @@
+import { dateLocale, getLang, t } from './i18n';
 import type { Severity } from './signals';
 import type { DomainState, FamilyDashboard, FamilyGlance, LifeDomain, StaffTag, TagTrend } from './types';
 
+/** Getters, so the label is read in the language of the moment rather than the one at load. */
+const domain = (key: LifeDomain, en: string, ja: string) => ({ key, get label() { return t(en, ja); } });
+
 export const LIFE_DOMAINS: { key: LifeDomain; label: string }[] = [
-  { key: 'body', label: 'Body' },
-  { key: 'food', label: 'Food' },
-  { key: 'sleep', label: 'Sleep' },
-  { key: 'mood', label: 'Mood' },
-  { key: 'social', label: 'Social' },
-  { key: 'activity', label: 'Activity' },
+  domain('body', 'Body', '体調'),
+  domain('food', 'Food', '食事'),
+  domain('sleep', 'Sleep', '睡眠'),
+  domain('mood', 'Mood', '気分'),
+  domain('social', 'Social', '交流'),
+  domain('activity', 'Activity', '活動'),
 ];
 
 /**
@@ -18,17 +22,19 @@ export const LIFE_DOMAINS: { key: LifeDomain; label: string }[] = [
 export type CellState = DomainState | 'nodata' | 'notes' | 'missed' | 'nocall' | 'notyet' | 'notshared';
 
 /** Colour is never the only signal: every state has a symbol and a word. `sev` picks the colour. */
+const state = (symbol: string, en: string, ja: string, tone: string, sev: Severity) => ({ symbol, get word() { return t(en, ja); }, tone, sev });
+
 export const STATES: Record<CellState, { symbol: string; word: string; tone: string; sev: Severity }> = {
-  good: { symbol: '✓', word: 'Good', tone: 'good', sev: 'good' },
-  mixed: { symbol: '~', word: 'Some concern', tone: 'mixed', sev: 'soon' },
-  concern: { symbol: '!', word: 'Worth a call', tone: 'concern', sev: 'today' },
-  unmentioned: { symbol: '?', word: 'Not talked about', tone: 'quiet', sev: 'none' },
-  nodata: { symbol: '?', word: 'No details', tone: 'quiet', sev: 'none' },
-  notes: { symbol: '…', word: 'Notes not ready', tone: 'notes', sev: 'system' },
-  missed: { symbol: '×', word: "Didn't get through", tone: 'missed', sev: 'none' },
-  nocall: { symbol: '–', word: 'No call', tone: 'nocall', sev: 'none' },
-  notyet: { symbol: '○', word: 'Not called yet', tone: 'notyet', sev: 'none' },
-  notshared: { symbol: '–', word: 'Not shared', tone: 'quiet', sev: 'none' },
+  good: state('✓', 'Good', '良好', 'good', 'good'),
+  mixed: state('~', 'Some concern', '少し気がかり', 'mixed', 'soon'),
+  concern: state('!', 'Worth a call', '連絡をおすすめ', 'concern', 'today'),
+  unmentioned: state('?', 'Not talked about', '話に出なかった', 'quiet', 'none'),
+  nodata: state('?', 'No details', '詳細なし', 'quiet', 'none'),
+  notes: state('…', 'Notes not ready', 'メモ準備中', 'notes', 'system'),
+  missed: state('×', "Didn't get through", 'つながらなかった', 'missed', 'none'),
+  nocall: state('–', 'No call', '電話なし', 'nocall', 'none'),
+  notyet: state('○', 'Not called yet', 'まだ電話前', 'notyet', 'none'),
+  notshared: state('–', 'Not shared', '共有なし', 'quiet', 'none'),
 };
 
 export const LEGEND: CellState[] = ['good', 'mixed', 'concern', 'unmentioned', 'notes', 'missed', 'nocall', 'notyet'];
@@ -39,12 +45,12 @@ export function familyDate(d: Date, timeZone = JAPAN): string {
   const { year, month, day } = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   return `${year}-${month}-${day}`;
 }
-export const familyTime = (d: Date, timeZone = JAPAN) => new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
+export const familyTime = (d: Date, timeZone = JAPAN) => new Intl.DateTimeFormat(dateLocale(), { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
 const DAY = 86_400_000;
 
 /** `date` is a resident-local YYYY-MM-DD. */
 export function dayLabel(date: string): string {
-  return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', day: 'numeric', month: 'short' }).format(new Date(`${date}T00:00:00Z`));
+  return new Intl.DateTimeFormat(dateLocale(), { timeZone: 'UTC', day: 'numeric', month: 'short' }).format(new Date(`${date}T00:00:00Z`));
 }
 
 export function dayOfMonth(date: string): string {
@@ -61,26 +67,40 @@ function relativeDay(iso: string, now: Date, timeZone = JAPAN): string {
   return dayLabel(day);
 }
 
+const RELATIVE: Record<string, [string, string]> = {
+  today: ['today', '今日'],
+  yesterday: ['yesterday', '昨日'],
+  tomorrow: ['tomorrow', '明日'],
+};
+
+/** `relativeDay` for display; the English keys it returns are compared, so they stay as they are. */
+function dayWord(day: string): string {
+  const word = RELATIVE[day];
+  return word ? t(...word) : day;
+}
+
 /** "Today's call, 10:02", "Yesterday's call, 10:02" or "Latest call, 3 Oct, 10:02" (Japan time). */
 export function latestCallLabel(startedAt: string, now: Date, timeZone = JAPAN): string {
   const time = familyTime(new Date(startedAt), timeZone);
   const day = relativeDay(startedAt, now, timeZone);
-  if (day === 'today') return `Today's call, ${time}`;
-  if (day === 'yesterday') return `Yesterday's call, ${time}`;
-  return `Latest call, ${day}, ${time}`;
+  if (day === 'today') return t(`Today's call, ${time}`, `今日の電話（${time}）`);
+  if (day === 'yesterday') return t(`Yesterday's call, ${time}`, `昨日の電話（${time}）`);
+  return t(`Latest call, ${day}, ${time}`, `最近の電話（${day} ${time}）`);
 }
 
 export function nextCallLabel(nextCallAt: string | null, now: Date, timeZone = JAPAN): string {
-  if (!nextCallAt) return 'No upcoming call';
+  if (!nextCallAt) return t('No upcoming call', '予定されている電話はありません');
   const day = relativeDay(nextCallAt, now, timeZone);
-  const zone = timeZone === JAPAN ? 'Japan time' : timeZone.replaceAll('_', ' ');
-  return `${day.charAt(0).toUpperCase() + day.slice(1)}, ${familyTime(new Date(nextCallAt), timeZone)} (${zone})`;
+  const zone = timeZone === JAPAN ? t('Japan time', '日本時間') : timeZone.replaceAll('_', ' ');
+  const time = familyTime(new Date(nextCallAt), timeZone);
+  return t(`${day.charAt(0).toUpperCase() + day.slice(1)}, ${time} (${zone})`, `${dayWord(day)} ${time}（${zone}）`);
 }
 
 /** "Today's call is at 10:00." while today's call is still to come; '' otherwise. */
 export function todayCallNote(nextCallAt: string | null, now: Date, timeZone = JAPAN): string {
   if (!nextCallAt || Date.parse(nextCallAt) <= now.getTime() || relativeDay(nextCallAt, now, timeZone) !== 'today') return '';
-  return `Today's call is at ${familyTime(new Date(nextCallAt), timeZone)}.`;
+  const time = familyTime(new Date(nextCallAt), timeZone);
+  return t(`Today's call is at ${time}.`, `今日の電話は ${time} の予定です。`);
 }
 
 /** An older API gives us only finished calls and the schedule. */
@@ -99,12 +119,14 @@ const TITLES = /(?:^|\s)(?:Mr|Mrs|Ms|Dr|St|Mt)\.$/;
 
 /** The first sentence of generated text, so the headline stays one line of news. */
 export function firstSentence(text: string | null | undefined): string {
-  const t = (text ?? '').trim();
-  for (const m of t.matchAll(/[.!?](?=\s+["'(A-Z])/g)) {
+  const s = (text ?? '').trim();
+  const fullStop = s.search(/[。！？](?=.)/);
+  if (fullStop >= 0) return s.slice(0, fullStop + 1);
+  for (const m of s.matchAll(/[.!?](?=\s+["'(A-Z])/g)) {
     const end = m.index + 1;
-    if (!TITLES.test(t.slice(0, end))) return t.slice(0, end);
+    if (!TITLES.test(s.slice(0, end))) return s.slice(0, end);
   }
-  return t;
+  return s;
 }
 
 type GlanceDay = FamilyGlance['days'][number];
@@ -167,17 +189,32 @@ function reachSeverity(missed: number): Severity {
 
 /** "Talked today, 10:02" while calls get through; "Last talked 3 Oct, 10:02" once they stop. */
 export function lastTalkedLevel(lastAt: string | null, missed: number, now: Date, timeZone = JAPAN): FamilyLevel {
-  if (!lastAt) return { severity: missed > 0 ? 'today' : 'none', word: 'No call in two weeks', detail: 'No call has got through in the last two weeks.' };
-  const when = `${relativeDay(lastAt, now, timeZone)}, ${familyTime(new Date(lastAt), timeZone)}`;
-  if (missed > 0) return { severity: reachSeverity(missed), word: `Last talked ${when}`, detail: `No call has got through for ${plural(missed, 'day')}.` };
-  const recent = ['today', 'yesterday'].includes(relativeDay(lastAt, now, timeZone));
-  return { severity: recent ? 'good' : 'none', word: `Talked ${when}`, detail: '' };
+  if (!lastAt) {
+    return {
+      severity: missed > 0 ? 'today' : 'none',
+      word: t('No call in two weeks', 'この 2 週間、電話がつながっていません'),
+      detail: t('No call has got through in the last two weeks.', 'この 2 週間、電話が一度もつながっていません。'),
+    };
+  }
+  const day = relativeDay(lastAt, now, timeZone);
+  const time = familyTime(new Date(lastAt), timeZone);
+  const when = t(`${day}, ${time}`, `${dayWord(day)} ${time}`);
+  if (missed > 0) {
+    return {
+      severity: reachSeverity(missed),
+      word: t(`Last talked ${when}`, `最後に話したのは ${when} です`),
+      detail: t(`No call has got through for ${plural(missed, 'day')}.`, `${missed} 日間、電話がつながっていません。`),
+    };
+  }
+  const recent = ['today', 'yesterday'].includes(day);
+  return { severity: recent ? 'good' : 'none', word: t(`Talked ${when}`, `${when} にお話ししました`), detail: '' };
 }
 
 const RANK: Severity[] = ['emergency', 'today', 'soon', 'system', 'monitor', 'none', 'good'];
 const worse = (a: Severity, b: Severity) => (RANK.indexOf(a) <= RANK.indexOf(b) ? a : b);
 
 function listWords(names: string[]): string {
+  if (getLang() === 'ja') return names.join('、');
   return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
 
@@ -206,26 +243,52 @@ function latestCallStatus(i: FamilyStatusInput): Omit<FamilyStatus, 'askCareTeam
   const headline = firstSentence(latest.headline);
   if (!latest.domains) {
     return i.latestNotesPending
-      ? { severity: 'system', title: 'Notes on the latest call are not ready yet', body: `Hachi talked with ${i.name}. What came up will show here once it is ready.` }
-      : { severity: 'none', title: 'No details from the latest call', body: headline };
+      ? {
+          severity: 'system',
+          title: t('Notes on the latest call are not ready yet', '最新の電話のメモはまだ準備中です'),
+          body: t(`Hachi talked with ${i.name}. What came up will show here once it is ready.`, `Hachi は ${i.name} さんとお話ししました。話した内容は、準備ができしだいここに表示されます。`),
+        }
+      : { severity: 'none', title: t('No details from the latest call', '最新の電話の詳しい内容はありません'), body: headline };
   }
   const domains = latest.domains;
   const shown = LIFE_DOMAINS.filter((d) => d.key !== 'mood' || i.shareMood);
   const areas = (s: DomainState) => shown.filter((d) => domains[d.key] === s).map((d) => d.label);
   const concern = areas('concern');
-  if (concern.length) return { severity: 'today', title: 'Worth a call', body: headline || `${listWords(concern)} may be worth asking about.` };
+  if (concern.length) {
+    return {
+      severity: 'today',
+      title: t('Worth a call', '一度お電話してみてください'),
+      body: headline || t(`${listWords(concern)} may be worth asking about.`, `${listWords(concern)}について、聞いてみるとよいかもしれません。`),
+    };
+  }
   const mixed = areas('mixed');
-  if (mixed.length) return { severity: 'soon', title: 'Mostly well', body: headline || `A little concern about ${listWords(mixed).toLowerCase()}.` };
+  if (mixed.length) {
+    return {
+      severity: 'soon',
+      title: t('Mostly well', 'おおむねお元気です'),
+      body: headline || t(`A little concern about ${listWords(mixed).toLowerCase()}.`, `${listWords(mixed)}について、少し気になる点があります。`),
+    };
+  }
   const good = areas('good');
-  if (good.length) return { severity: 'good', title: 'All seemed well', body: headline || `${listWords(good)} sounded fine.` };
-  return { severity: 'none', title: 'Nothing much came up', body: headline || '"Not talked about" does not mean all is well.' };
+  if (good.length) {
+    return {
+      severity: 'good',
+      title: t('All seemed well', '特に変わりはなさそうです'),
+      body: headline || t(`${listWords(good)} sounded fine.`, `${listWords(good)}は問題なさそうでした。`),
+    };
+  }
+  return {
+    severity: 'none',
+    title: t('Nothing much came up', '特に話題に上ったことはありません'),
+    body: headline || t('"Not talked about" does not mean all is well.', '「話に出なかった」は、問題がないという意味ではありません。'),
+  };
 }
 
-const RECAP: Partial<Record<Severity, string>> = {
-  today: 'something came up worth asking about',
-  soon: 'mostly well, with a little to ask about',
-  good: 'all seemed well',
-  system: 'the notes are not ready yet',
+const RECAP: Partial<Record<Severity, [string, string]>> = {
+  today: ['something came up worth asking about', '聞いてみたほうがよさそうなことがありました'],
+  soon: ['mostly well, with a little to ask about', 'おおむねお元気で、少し聞いてみたいことがありました'],
+  good: ['all seemed well', '特に変わりはなさそうでした'],
+  system: ['the notes are not ready yet', 'メモはまだ準備中です'],
 };
 
 /** One state for "how is she": the latest call, unless calls have stopped getting through since. */
@@ -233,12 +296,32 @@ export function familyStatus(i: FamilyStatusInput): FamilyStatus {
   if (!i.latest) {
     if (!i.anyCalls) {
       return i.callsActive
-        ? { severity: 'none', title: 'No calls yet', body: `How ${i.name} is will show here after the first call.`, askCareTeam: false }
-        : { severity: 'none', title: 'Daily calls are paused', body: 'The care team can tell you when they start again.', askCareTeam: false };
+        ? {
+            severity: 'none',
+            title: t('No calls yet', 'まだ電話はありません'),
+            body: t(`How ${i.name} is will show here after the first call.`, `${i.name} さんのご様子は、最初の電話のあとにここに表示されます。`),
+            askCareTeam: false,
+          }
+        : {
+            severity: 'none',
+            title: t('Daily calls are paused', '毎日の電話はお休み中です'),
+            body: t('The care team can tell you when they start again.', '再開の時期は、ケアチームにお問い合わせください。'),
+            askCareTeam: false,
+          };
     }
     return i.callsActive
-      ? { severity: 'today', title: `No call has reached ${i.name} in the last two weeks`, body: 'Hachi keeps trying each day, and the care team can see this too.', askCareTeam: true }
-      : { severity: 'none', title: 'Daily calls are paused', body: `No call reached ${i.name} in the last two weeks.`, askCareTeam: false };
+      ? {
+          severity: 'today',
+          title: t(`No call has reached ${i.name} in the last two weeks`, `この 2 週間、${i.name} さんに電話がつながっていません`),
+          body: t('Hachi keeps trying each day, and the care team can see this too.', 'Hachi は毎日おかけしています。この状況はケアチームにも伝わっています。'),
+          askCareTeam: true,
+        }
+      : {
+          severity: 'none',
+          title: t('Daily calls are paused', '毎日の電話はお休み中です'),
+          body: t(`No call reached ${i.name} in the last two weeks.`, `この 2 週間、${i.name} さんに電話はつながりませんでした。`),
+          askCareTeam: false,
+        };
   }
   const call = latestCallStatus(i);
   const missed = missedDays(i.days);
@@ -247,14 +330,19 @@ export function familyStatus(i: FamilyStatusInput): FamilyStatus {
   const today = i.days.at(-1);
   const title =
     missed > 1
-      ? `No call has reached ${i.name} for ${missed} days`
+      ? t(`No call has reached ${i.name} for ${missed} days`, `${missed} 日間、${i.name} さんに電話がつながっていません`)
       : today?.isToday && today.kind === 'missed'
-        ? `No call has got through to ${i.name} today`
-        : `No call reached ${i.name} yesterday`;
+        ? t(`No call has got through to ${i.name} today`, `今日は ${i.name} さんに電話がつながっていません`)
+        : t(`No call reached ${i.name} yesterday`, `昨日は ${i.name} さんに電話がつながりませんでした`);
+  const last = relativeDay(i.latest.startedAt, i.now);
+  const recap = t(...(RECAP[call.severity] ?? ['nothing much came up', '特に話題に上ったことはありませんでした']));
   return {
     severity,
     title,
-    body: `Last talked ${relativeDay(i.latest.startedAt, i.now)}: ${RECAP[call.severity] ?? 'nothing much came up'}. Hachi will keep trying, and the care team can see this too.`,
+    body: t(
+      `Last talked ${last}: ${recap}. Hachi will keep trying, and the care team can see this too.`,
+      `最後にお話ししたのは${dayWord(last)}で、${recap}。Hachi はこれからもおかけします。この状況はケアチームにも伝わっています。`,
+    ),
     askCareTeam: severity === 'today',
   };
 }
@@ -273,33 +361,46 @@ export function latestAreas(latest: NonNullable<FamilyGlance['latest']>, shareMo
   }));
 }
 
-export function trendCount(t: TagTrend): string {
-  return `${t.last} of last ${t.lastCalls} call${t.lastCalls === 1 ? '' : 's'}`;
+export function trendCount(trend: TagTrend): string {
+  return t(
+    `${trend.last} of last ${trend.lastCalls} call${trend.lastCalls === 1 ? '' : 's'}`,
+    `直近 ${trend.lastCalls} 回の電話のうち ${trend.last} 回`,
+  );
 }
 
-export function trendChange(t: TagTrend): string {
-  if (t.direction === null) return '';
-  if (t.direction === 'same') return 'about the same as before';
-  return `${t.direction === 'more' ? 'more' : 'less'} often (was ${t.previous} of ${t.previousCalls})`;
+export function trendChange(trend: TagTrend): string {
+  if (trend.direction === null) return '';
+  if (trend.direction === 'same') return t('about the same as before', '以前とほぼ同じ');
+  return t(
+    `${trend.direction === 'more' ? 'more' : 'less'} often (was ${trend.previous} of ${trend.previousCalls})`,
+    `以前より${trend.direction === 'more' ? '増えています' : '減っています'}（以前は ${trend.previousCalls} 回中 ${trend.previous} 回）`,
+  );
 }
 
 /** A good sign coming up less, or a concern more, is worse news even though the sign itself is good. */
-export function trendTurn(t: TagTrend): 'better' | 'worse' | null {
-  if (t.direction !== 'more' && t.direction !== 'less') return null;
-  return (t.direction === 'more') === (t.polarity === 'positive') ? 'better' : 'worse';
+export function trendTurn(trend: TagTrend): 'better' | 'worse' | null {
+  if (trend.direction !== 'more' && trend.direction !== 'less') return null;
+  return (trend.direction === 'more') === (trend.polarity === 'positive') ? 'better' : 'worse';
 }
 
 /** One-offs stay muted; patterns stand out. */
-export function isOneOff(t: TagTrend): boolean {
-  return t.last <= 1;
+export function isOneOff(trend: TagTrend): boolean {
+  return trend.last <= 1;
 }
 
-const AUDIENCE: Record<StaffTag['audience'], string> = {
-  family: '',
-  family_with_consent: 'family only with consent',
-  staff: 'staff only',
+const AUDIENCE: Record<StaffTag['audience'], [string, string] | null> = {
+  family: null,
+  family_with_consent: ['family only with consent', 'ご家族へは同意がある場合のみ'],
+  staff: ['staff only', 'スタッフのみ'],
 };
 
-export function staffTagLine(t: StaffTag): string {
-  return [t.label, `${t.basis} ${Math.round(t.confidence * 100)}%`, `turn ${t.turn}`, AUDIENCE[t.audience]].filter(Boolean).join(' · ');
+const BASIS: Record<StaffTag['basis'], [string, string]> = {
+  said: ['said', '発言'],
+  inferred: ['inferred', '推定'],
+};
+
+export function staffTagLine(tag: StaffTag): string {
+  const audience = AUDIENCE[tag.audience];
+  const basis = BASIS[tag.basis] ? t(...BASIS[tag.basis]) : tag.basis;
+  return [tag.label, `${basis} ${Math.round(tag.confidence * 100)}%`, t(`turn ${tag.turn}`, `発話 ${tag.turn}`), audience && t(...audience)].filter(Boolean).join(' · ');
 }
