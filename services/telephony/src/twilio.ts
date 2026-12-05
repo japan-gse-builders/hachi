@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import type { Locale } from '@hachi/core';
 
 export class TelephonyError extends Error {
   constructor(
@@ -88,7 +89,15 @@ export interface TwimlInput {
   streamToken?: string;
   /** Twilio fetches this when the media stream ends; required with streamUrl. */
   afterStreamUrl?: string;
+  /** Matches `language`. */
   sayVoice: string;
+  language?: Locale;
+}
+
+const SAY_LANGUAGE: Record<Locale, string> = { en: 'en-US', ja: 'ja-JP' };
+
+export function sayXml(voice: string, text: string, language: Locale = 'en'): string {
+  return `<Say voice="${escapeXml(voice)}" language="${SAY_LANGUAGE[language]}">${escapeXml(text)}</Say>`;
 }
 
 /**
@@ -115,9 +124,12 @@ export function buildCallTwiml(i: TwimlInput): string {
     return streamTwiml({ ...i, streamUrl: i.streamUrl, streamToken: i.streamToken, afterStreamUrl: i.afterStreamUrl });
   }
   const text =
-    `Hello ${i.preferredName}. This is Hachi, an AI assistant, calling to check in on you. ` +
-    'This is a test call, so there is nothing you need to do. Have a lovely day. Goodbye.';
-  return `<Response><Say voice="${escapeXml(i.sayVoice)}" language="en-US">${escapeXml(text)}</Say></Response>`;
+    i.language === 'ja'
+      ? `${i.preferredName}さん、こんにちは。AIアシスタントのハチです。ご様子をうかがうためにお電話しました。` +
+        'これはテストのお電話ですので、何もしていただく必要はありません。よい一日をお過ごしください。失礼いたします。'
+      : `Hello ${i.preferredName}. This is Hachi, an AI assistant, calling to check in on you. ` +
+        'This is a test call, so there is nothing you need to do. Have a lovely day. Goodbye.';
+  return `<Response>${sayXml(i.sayVoice, text, i.language)}</Response>`;
 }
 
 /**

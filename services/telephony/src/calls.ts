@@ -30,6 +30,7 @@ export interface CallDeps {
     | 'publicBaseUrl'
     | 'voiceStreamUrl'
     | 'sayVoice'
+    | 'sayVoiceJa'
     | 'ringTimeoutSec'
     | 'maxCallSec'
     | 'maxConversationSec'
@@ -475,7 +476,8 @@ export async function placeCall(deps: CallDeps, input: PlaceCallInput, taskRetry
         streamUrl: deps.config.voiceStreamUrl,
         streamToken,
         afterStreamUrl: `${deps.config.publicBaseUrl}/twilio/after-stream?${query}`,
-        sayVoice: deps.config.sayVoice,
+        sayVoice: latest.language === 'ja' ? deps.config.sayVoiceJa : deps.config.sayVoice,
+        ...(latest.language ? { language: latest.language } : {}),
       }),
       statusCallbackUrl: `${deps.config.publicBaseUrl}/twilio/status?${query}`,
       ringTimeoutSec: deps.config.ringTimeoutSec,

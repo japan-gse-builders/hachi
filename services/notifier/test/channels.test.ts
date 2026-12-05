@@ -82,7 +82,7 @@ describe('alertTwiml', () => {
 
   it('uses a Japanese voice for Japanese text', () => {
     const xml = alertTwiml('【Hachi 緊急】マギーさん\nケース：https://app.example/staff/cases/1', 'Google.en-US-Neural2-F');
-    expect(xml).toContain('voice="Google.ja-JP-Neural2-B" language="ja-JP"');
+    expect(xml).toContain('voice="Google.ja-JP-Wavenet-B" language="ja-JP"');
     expect(xml).toContain('Hachi 緊急 マギーさん');
   });
 });

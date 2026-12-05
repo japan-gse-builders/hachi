@@ -15,6 +15,8 @@ export interface TelephonyConfig {
   /** wss:// URL of the Voice Gateway. Until it exists, calls play a short test message. */
   voiceStreamUrl?: string;
   sayVoice: string;
+  /** Read to residents whose calls are in Japanese. */
+  sayVoiceJa: string;
   tasks: {
     project: string;
     location: string;
@@ -94,6 +96,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): TelephonyConfig {
     },
     ...(stream ? { voiceStreamUrl: httpsUrl('VOICE_STREAM_URL', stream, 'wss:') } : {}),
     sayVoice: env.SAY_VOICE?.trim() || 'Google.en-US-Neural2-F',
+    sayVoiceJa: env.SAY_VOICE_JA?.trim() || 'Google.ja-JP-Wavenet-B',
     tasks: {
       project: required(env, 'GOOGLE_CLOUD_PROJECT'),
       location: env.TASKS_LOCATION?.trim() || 'asia-northeast1',

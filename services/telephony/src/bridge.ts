@@ -1,7 +1,7 @@
-import { gatewayVerdict, permitsCall } from '@hachi/core';
+import { gatewayVerdict, permitsCall, type Locale } from '@hachi/core';
 import { destinationAllowed, mayContactPeople, type EmergencyLeg, type Resident } from '@hachi/store';
 import { scheduleRetry, type CallDeps } from './calls.js';
-import { escapeXml, streamTwiml, TelephonyError } from './twilio.js';
+import { escapeXml, sayXml, streamTwiml, TelephonyError } from './twilio.js';
 
 /** Media streams per call: the first one plus reconnects after the gateway drops. */
 export const MAX_STREAMS = 3;
@@ -23,9 +23,28 @@ function query(ids: CallIds): string {
   return `residentId=${encodeURIComponent(ids.residentId)}&callId=${encodeURIComponent(ids.callId)}`;
 }
 
-function say(deps: CallDeps, text: string): string {
-  return `<Say voice="${escapeXml(deps.config.sayVoice)}" language="en-US">${escapeXml(text)}</Say>`;
+function say(deps: CallDeps, text: string, language: Locale = 'en'): string {
+  return sayXml(language === 'ja' ? deps.config.sayVoiceJa : deps.config.sayVoice, text, language);
 }
+
+/** What the resident hears from Twilio rather than from Hachi, in the language of their calls. */
+const TO_RESIDENT: Record<Locale, Record<'down' | 'callBack' | 'failed' | 'contacting' | 'nobodyRung', string>> = {
+  en: {
+    down: "I'm sorry, our system isn't working at the moment, so we can't talk today. Your care team can see that we could not reach you. Goodbye.",
+    callBack: "I'm sorry, we're having a technical problem. We will call you back in a few minutes. Goodbye.",
+    failed: "I'm sorry, we're having a technical problem, so we can't talk right now. Your care team can see that the call did not work. Goodbye.",
+    contacting: 'We are contacting your family and care staff right now. Please stay on the line. If you can, call one one nine for an ambulance.',
+    nobodyRung: 'We could not reach your family or care staff by phone. Please call one one nine for an ambulance now. Your care team can see what you told us.',
+  },
+  // いちいちきゅう: written out so the voice does not read 119 as a number.
+  ja: {
+    down: '申し訳ありません。ただいまシステムに不具合があるため、本日はお話しできません。お電話がつながらなかったことは、担当の方に伝わっています。失礼いたします。',
+    callBack: '申し訳ありません。技術的な問題が起きています。数分後に、もう一度お電話します。失礼いたします。',
+    failed: '申し訳ありません。技術的な問題が起きているため、今はお話しできません。お電話がうまくいかなかったことは、担当の方に伝わっています。失礼いたします。',
+    contacting: 'ただいま、ご家族と担当の方に連絡しています。このまま電話を切らずにお待ちください。できれば、いちいちきゅう番に電話して、救急車を呼んでください。',
+    nobodyRung: 'ご家族と担当の方に、電話がつながりませんでした。今すぐ、いちいちきゅう番に電話して、救急車を呼んでください。お話しいただいた内容は、担当の方が確認できます。',
+  },
+};
 
 /**
  * Twilio requests this when the Voice Gateway closes the media stream. The gateway records why
@@ -82,12 +101,9 @@ export async function afterStream(deps: CallDeps, ids: CallIds): Promise<string>
     residentId: ids.residentId, localDate: call.localDate!, attempt: call.attempt!,
     ...(call.consentRevision ? { consentRevision: call.consentRevision } : {}),
   });
-  const apology = down
-    ? "I'm sorry, our system isn't working at the moment, so we can't talk today. Your care team can see that we could not reach you. Goodbye."
-    : queued
-      ? "I'm sorry, we're having a technical problem. We will call you back in a few minutes. Goodbye."
-      : "I'm sorry, we're having a technical problem, so we can't talk right now. Your care team can see that the call did not work. Goodbye.";
-  return `<Response>${say(deps, apology)}<Hangup/></Response>`;
+  const language = resident.language ?? 'en';
+  const apology = TO_RESIDENT[language][down ? 'down' : queued ? 'callBack' : 'failed'];
+  return `<Response>${say(deps, apology, language)}<Hangup/></Response>`;
 }
 
 /**
@@ -96,12 +112,13 @@ export async function afterStream(deps: CallDeps, ids: CallIds): Promise<string>
  * A wait URL may only play, say, pause and redirect, so the message changes rather than hanging up.
  */
 export async function holdTwiml(deps: CallDeps, ids?: CallIds): Promise<string> {
-  const call = ids ? await deps.store.getCall(ids.residentId, ids.callId) : null;
-  const text = call?.emergency?.nobodyRung
-    ? 'We could not reach your family or care staff by phone. Please call one one nine for an ambulance now. Your care team can see what you told us.'
-    : 'We are contacting your family and care staff right now. Please stay on the line. If you can, call one one nine for an ambulance.';
+  const [call, resident] = ids
+    ? await Promise.all([deps.store.getCall(ids.residentId, ids.callId), deps.store.getResident(ids.residentId)])
+    : [null, null];
+  const language = resident?.language ?? 'en';
+  const text = TO_RESIDENT[language][call?.emergency?.nobodyRung ? 'nobodyRung' : 'contacting'];
   const again = `${deps.config.publicBaseUrl}/twilio/hold${ids ? `?${query(ids)}` : ''}`;
-  return `<Response>${say(deps, text)}<Pause length="15"/><Redirect method="POST">${escapeXml(again)}</Redirect></Response>`;
+  return `<Response>${say(deps, text, language)}<Pause length="15"/><Redirect method="POST">${escapeXml(again)}</Redirect></Response>`;
 }
 
 export function emergencyTargets(r: Resident): Omit<EmergencyLeg, 'providerCallId' | 'error'>[] {

@@ -107,6 +107,13 @@ describe('buildCallTwiml', () => {
     expect(xml).toContain('an AI assistant');
     expect(xml).not.toContain('<Bob');
   });
+
+  it('plays the test message in Japanese for a Japanese resident', () => {
+    const xml = buildCallTwiml({ residentId: 'r1', callId: 'c1', preferredName: '太郎', sayVoice: 'Google.ja-JP-Wavenet-B', language: 'ja' });
+    expect(xml).toContain('<Say voice="Google.ja-JP-Wavenet-B" language="ja-JP">');
+    expect(xml).toContain('太郎さん');
+    expect(xml).toContain('AIアシスタント');
+  });
 });
 
 describe('Twilio webhook signatures', () => {

@@ -101,6 +101,7 @@ export function makeDeps(
       publicBaseUrl: BASE_URL,
       ...(overrides.voiceStreamUrl ? { voiceStreamUrl: overrides.voiceStreamUrl } : {}),
       sayVoice: 'Google.en-US-Neural2-F',
+      sayVoiceJa: 'Google.ja-JP-Wavenet-B',
       ringTimeoutSec: 30,
       maxCallSec: 480,
       maxAttempts: 3,

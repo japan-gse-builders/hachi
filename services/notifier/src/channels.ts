@@ -86,7 +86,7 @@ export function alertTwiml(body: string, sayVoice: string): string {
     .replace(/\s+/g, ' ')
     .trim();
   const japanese = /[\u3040-\u30ff\u4e00-\u9fff]/.test(text);
-  const voice = japanese ? 'Google.ja-JP-Neural2-B' : sayVoice;
+  const voice = japanese ? 'Google.ja-JP-Wavenet-B' : sayVoice;
   const say = `<Say voice="${escapeXml(voice)}" language="${japanese ? 'ja-JP' : 'en-US'}">${escapeXml(text)}</Say>`;
   return `<Response><Pause length="1"/>${say}<Pause length="2"/>${say}</Response>`;
 }

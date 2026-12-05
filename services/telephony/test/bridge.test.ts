@@ -67,6 +67,15 @@ describe('afterStream', () => {
     expect(queue.tasks.map((t) => t.name)).toEqual(['call-res-1-2026-10-02-1']);
   });
 
+  it('apologizes in Japanese to a resident whose calls are in Japanese', async () => {
+    const { deps, store } = await setup({ streams: 3 });
+    await store.updateResident('res-1', (r) => ({ ...r, language: 'ja' }));
+    const xml = await afterStream(deps, IDS);
+    expect(xml).toContain('language="ja-JP"');
+    expect(xml).toContain('数分後に、もう一度お電話します');
+    expect(xml).not.toContain('technical problem');
+  });
+
   it('apologizes without a gateway configured, and skips the retry for imported calls', async () => {
     const { deps, queue } = await setup({ attempt: undefined }, { stream: false });
     expect(await afterStream(deps, IDS)).toContain('technical problem');
@@ -145,6 +154,16 @@ describe('holdTwiml', () => {
     expect(xml).toContain('We could not reach your family or care staff by phone.');
     expect(xml).not.toContain('We are contacting');
     expect(xml).toContain('one one nine');
+  });
+
+  it('speaks Japanese to a resident whose calls are in Japanese', async () => {
+    const { deps, store } = await setup({ emergency: EMERGENCY });
+    await store.updateResident('res-1', (r) => ({ ...r, language: 'ja' }));
+    const xml = await holdTwiml(deps, IDS);
+    expect(xml).toContain('<Say voice="Google.ja-JP-Wavenet-B" language="ja-JP">');
+    expect(xml).toContain('ご家族と担当の方に連絡しています');
+    expect(xml).toContain('いちいちきゅう番');
+    expect(xml).not.toContain('one one nine');
   });
 });
 
