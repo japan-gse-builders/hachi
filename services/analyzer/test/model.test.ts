@@ -26,6 +26,14 @@ describe('prompt', () => {
     expect(reviewInstruction('ja')).toMatch(/denials/);
   });
 
+  it('writes for family in the language of the call', () => {
+    const ja = reviewInstruction('ja', [], undefined, 'ja');
+    expect(ja).toContain('speaks Japanese');
+    expect(ja).toContain('familySummary: for family, in plain, warm Japanese');
+    expect(ja).toContain('headline: one short sentence for family in plain, warm Japanese');
+    expect(reviewInstruction('en')).toContain('speaks English');
+  });
+
   it('requires every field of the review in the JSON schema', () => {
     const schema = responseJsonSchema();
     // The follow-up question is only asked about on a call that was told to put one (F03).

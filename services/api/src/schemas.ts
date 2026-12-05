@@ -59,6 +59,11 @@ const consentRevision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 export const residentInputSchema = z.object({
   ...residentFields,
   channel: residentFields.channel.default('pstn'),
+  /**
+   * Set at registration only: R3 compares a resident with their own earlier calls, and calls in
+   * two languages are not on the same scale.
+   */
+  language: z.enum(['en', 'ja']).optional(),
   householdNotes: residentFields.householdNotes.optional(),
   portrait: residentFields.portrait.optional(),
   family: familyContactSchema.optional(),

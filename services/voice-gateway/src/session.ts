@@ -10,6 +10,7 @@ import {
   recordGatewayFailure,
   recordGatewaySuccess,
   residentWantsToEnd,
+  type Locale,
   type ScreenItem,
   type Turn,
 } from '@hachi/core';
@@ -22,10 +23,10 @@ import {
   buildSystemInstruction,
   priorContext,
   EMERGENCY_ALREADY_GUIDANCE,
-  EMERGENCY_TOOL_GUIDANCE,
+  emergencyToolGuidance,
   emergencyCue,
-  END_REFUSED_GUIDANCE,
-  FAREWELL_GUIDANCE,
+  endRefusedGuidance,
+  farewellGuidance,
   openingCue,
   reopenedCue,
   resumeCue,
@@ -201,7 +202,7 @@ export class CallSession {
   private readonly recorder = new CallRecorder();
   private readonly up = new Upsampler();
   private readonly down = new Downsampler();
-  private readonly monitor = new R1Monitor();
+  private monitor = new R1Monitor();
   private readonly turns: Turn[] = [];
 
   private emergency: 'none' | 'raising' | 'raised' | 'failed' = 'none';
@@ -310,6 +311,7 @@ export class CallSession {
 
     this.ids = { residentId, callId };
     this.resident = resident;
+    this.monitor = new R1Monitor(this.language);
     const updated = await this.deps.store.updateCall(residentId, callId, (c) => ({
       ...c,
       streams: (c.streams ?? 0) + 1,
@@ -326,6 +328,7 @@ export class CallSession {
     this.items = this.unscheduled ? [] : itemsForCall(
       resident.serviceStartedAt.slice(0, 10),
       call.localDate ?? localDate(new Date(), resident.timeZone),
+      this.language,
     );
     // F03: one approved question per call, handed out in a transaction, so a reconnected stream gets
     // the same one back and no other call can be given it. A fault here must not cost the call.
@@ -371,6 +374,10 @@ export class CallSession {
 
   private get name(): string {
     return this.resident?.preferredName ?? 'there';
+  }
+
+  private get language(): Locale {
+    return this.resident?.language ?? 'en';
   }
 
   private timer(ms: number, fn: () => void): void {
@@ -428,9 +435,10 @@ export class CallSession {
         handle ? [] : [...this.previousTurns, ...this.transcript()],
         this.prior,
         this.items,
-        { unscheduled: this.unscheduled, ...(this.followUp ? { followUp: this.followUp } : {}) },
+        { unscheduled: this.unscheduled, language: this.language, ...(this.followUp ? { followUp: this.followUp } : {}) },
       ),
       ...(handle ? { resumeHandle: handle } : {}),
+      ...(this.language === 'ja' ? { languageCode: 'ja-JP' } : {}),
     });
     let handle = resume ? this.resumeHandle : undefined;
     let session: LiveSession | undefined;
@@ -696,12 +704,12 @@ export class CallSession {
     if (this.emergencyTalk === 'awaiting_answer') this.emergencyTalk = 'answered';
     if (this.reopenable && (this.farewellTurns > 0 || this.endReason === 'agent')) {
       this.sinceGoodbye += ` ${text}`;
-      if (!isClosingReply(this.sinceGoodbye)) this.reopen();
+      if (!isClosingReply(this.sinceGoodbye, this.language)) this.reopen();
     }
     const [signal] = this.monitor.push(text, { startMs: turn.startMs, endMs: turn.endMs });
     // Already being raised (Gemini reported it first): a second cue would have Hachi say it all again.
     if (signal && !this.emergencyActive) {
-      this.live?.sendText(emergencyCue(this.name));
+      this.live?.sendText(emergencyCue(this.name, this.language));
       void this.raiseEmergency({ quote: signal.quote, category: signal.category, confidence: signal.confidence, startMs: this.spokenFromMs(turn), endMs: turn.endMs });
     }
   }
@@ -762,15 +770,15 @@ export class CallSession {
       return this.requestEnd('agent');
     }
     const said = this.latestExchange();
-    if (!residentWantsToEnd(said.resident, said.agentBefore)) {
+    if (!residentWantsToEnd(said.resident, said.agentBefore, this.language)) {
       this.endChecks.refused++;
       this.deps.log.info({ ...this.ids, check: 'no_request', reason }, 'end_call refused: the resident has not asked to finish');
-      live?.respondToTool(call, { status: 'error', retryable: false, message: END_REFUSED_GUIDANCE }, 'WHEN_IDLE');
+      live?.respondToTool(call, { status: 'error', retryable: false, message: endRefusedGuidance(this.language) }, 'WHEN_IDLE');
       return;
     }
     this.reopenable = true;
     this.sinceGoodbye = '';
-    if (isSpokenFarewell(said.agentSince)) {
+    if (isSpokenFarewell(said.agentSince, this.language)) {
       ok('The call will end now.', 'SILENT');
       return this.requestEnd('agent');
     }
@@ -780,7 +788,7 @@ export class CallSession {
       return;
     }
     this.farewellTurns = 2;
-    ok(FAREWELL_GUIDANCE, 'WHEN_IDLE');
+    ok(farewellGuidance(this.language), 'WHEN_IDLE');
   }
 
   /** Answers an end_call held until its turn completed; dropped if Gemini has since reconnected. */
@@ -798,7 +806,7 @@ export class CallSession {
       this.answerPendingEnd('error', 'Not ended: help is being arranged.', 'SILENT');
       return;
     }
-    if (isSpokenFarewell(this.latestExchange().agentSince)) {
+    if (isSpokenFarewell(this.latestExchange().agentSince, this.language)) {
       this.farewellTurns = 0;
       this.answerPendingEnd('ok', 'The call will end now.', 'SILENT');
       return this.requestEnd('agent');
@@ -806,7 +814,7 @@ export class CallSession {
     // The turn end_call arrived in is over without a goodbye: only now is it worth asking for one.
     if (this.pendingEnd) {
       this.farewellTurns = 2;
-      return this.answerPendingEnd('ok', FAREWELL_GUIDANCE, 'WHEN_IDLE');
+      return this.answerPendingEnd('ok', farewellGuidance(this.language), 'WHEN_IDLE');
     }
     if (--this.farewellTurns > 0) return;
     this.reopenable = false;
@@ -838,7 +846,7 @@ export class CallSession {
       const symptom = typeof call.args.symptom === 'string' ? call.args.symptom : undefined;
       // Interrupting here would cut off the reassurance the first report (or the R1 cue) started.
       if (this.emergencyActive) return void live?.respondToTool(call, { status: 'ok', retryable: false, message: EMERGENCY_ALREADY_GUIDANCE }, 'WHEN_IDLE');
-      live?.respondToTool(call, { status: 'ok', retryable: false, message: EMERGENCY_TOOL_GUIDANCE }, 'INTERRUPT');
+      live?.respondToTool(call, { status: 'ok', retryable: false, message: emergencyToolGuidance(this.language) }, 'INTERRUPT');
       const now = this.clockMs();
       const said = this.turns.findLast((t) => t.speaker === 'resident');
       void this.raiseEmergency({ quote, category: 'reported_by_agent', confidence: 0.8, symptom, startMs: said ? this.spokenFromMs(said) : now, endMs: now });

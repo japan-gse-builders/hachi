@@ -1,3 +1,6 @@
+import { detectR1Ja } from './r1ja.js';
+import type { Locale } from './types.js';
+
 export type R1Category =
   | 'chest_pain'
   | 'breathing'
@@ -186,7 +189,8 @@ function isExcluded(pattern: R1Pattern, text: string, start: number, end: number
  * Deterministic safety net for in-call R1 detection (DET-01, DET-02, DET-05).
  * Runs alongside the LLM judgement; either one firing is treated as an emergency.
  */
-export function detectR1(utterance: string): R1Signal[] {
+export function detectR1(utterance: string, language: Locale = 'en'): R1Signal[] {
+  if (language === 'ja') return detectR1Ja(utterance);
   const text = normalizeUtterance(utterance);
   if (!text) return [];
   const found = new Map<R1Category, R1Signal>();
@@ -226,12 +230,14 @@ export class R1Monitor {
   private turnText = '';
   private turnStartMs: number | undefined;
 
+  constructor(private readonly language: Locale = 'en') {}
+
   push(fragment: string, timing: { startMs?: number; endMs?: number } = {}): TimedR1Signal[] {
     if (!fragment.trim()) return [];
     if (this.turnStartMs === undefined) this.turnStartMs = timing.startMs;
     this.turnText = this.turnText ? `${this.turnText} ${fragment.trim()}` : fragment.trim();
     const fresh: TimedR1Signal[] = [];
-    for (const signal of detectR1(this.turnText)) {
+    for (const signal of detectR1(this.turnText, this.language)) {
       if (this.emitted.has(signal.category)) continue;
       this.emitted.add(signal.category);
       fresh.push({ ...signal, startMs: this.turnStartMs, endMs: timing.endMs });

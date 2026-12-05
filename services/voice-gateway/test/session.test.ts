@@ -15,6 +15,7 @@ import {
 } from '../src/prompt.js';
 import { callDoc, IDS, markMessage, mediaMessage, setup, startMessage, tick, wait } from './fixtures.js';
 import { NoResponseService } from '../src/noResponse.js';
+import { END_QUESTION_JA } from '@hachi/core';
 
 const loud24k = (n = 480) => new Int16Array(n).fill(6000);
 
@@ -1362,5 +1363,54 @@ describe('F03: the follow-up question handed to a call', () => {
     expect(again.live.last.setup.systemInstruction).toContain(`"${QUESTION}"`);
     expect((await again.store.getCase('case-1'))!.followUps![0]).toMatchObject({ attempts: 1, askedCallId: IDS.callId });
     await again.session.finish('resident');
+  });
+});
+
+describe('CallSession: a resident whose calls are in Japanese', () => {
+  const ja = () => started({ resident: { language: 'ja', preferredName: 'はなこ' } });
+  const endCall = (ctx: Awaited<ReturnType<typeof started>>) =>
+    ctx.gemini.h.toolCalls([{ id: `f${ctx.gemini.tools.length}`, name: 'end_call', args: { reason: 'completed' } }]);
+  const endMarks = (ctx: Awaited<ReturnType<typeof started>>) => ctx.socket.ofType('mark').filter((m) => String(m.mark.name).startsWith('end'));
+
+  it('asks Live for Japanese speech and tells the model to speak Japanese', async () => {
+    const ctx = await ja();
+    expect(ctx.gemini.setup.languageCode).toBe('ja-JP');
+    expect(ctx.gemini.setup.systemInstruction).toContain('Japanese');
+    expect(ctx.gemini.setup.systemInstruction).toContain(END_QUESTION_JA);
+  });
+
+  it('leaves an English resident on the default voice language', async () => {
+    const ctx = await started();
+    expect(ctx.gemini.setup.languageCode).toBeUndefined();
+  });
+
+  it('raises an emergency from Japanese words and tells them about 119', async () => {
+    const ctx = await ja();
+    ctx.gemini.h.outputTranscript('ご気分はいかがですか？');
+    ctx.gemini.h.inputTranscript('胸が');
+    ctx.gemini.h.inputTranscript('すごく痛いです');
+    expect(ctx.gemini.texts).toContain(emergencyCue('はなこ', 'ja'));
+    await vi.waitFor(() => expect(ctx.emergency.raised).toHaveLength(1));
+    expect(ctx.emergency.raised[0]).toMatchObject({ category: 'chest_pain' });
+  });
+
+  it('ends on a plain はい to the Japanese end question after さようなら', async () => {
+    const ctx = await ja();
+    ctx.gemini.h.outputTranscript(`楽しかったです。${END_QUESTION_JA}`);
+    ctx.gemini.h.inputTranscript('はい。');
+    ctx.gemini.h.outputTranscript('ありがとうございました。さようなら。');
+    endCall(ctx);
+    expect(ctx.gemini.tools.at(-1)).toMatchObject({ scheduling: 'SILENT', response: { status: 'ok' } });
+    await ctx.session.onMessage(markMessage(endMarks(ctx).at(-1)!.mark.name));
+    expect(ctx.socket.closed).toBe(true);
+  });
+
+  it('refuses to end, in Japanese terms, when the resident has not asked', async () => {
+    const ctx = await ja();
+    ctx.gemini.h.inputTranscript('お昼はおそばでした。');
+    ctx.gemini.h.outputTranscript('いいですね。さようなら。');
+    endCall(ctx);
+    expect(ctx.gemini.tools.at(-1)!.response).toMatchObject({ status: 'error' });
+    expect(ctx.gemini.tools.at(-1)!.response.message).toContain(END_QUESTION_JA);
   });
 });

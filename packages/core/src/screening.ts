@@ -21,6 +21,8 @@
  * the question was validated as. Neither frame is a translation of the other, so both are reported.
  */
 
+import type { Locale } from './types.js';
+
 /** Instruments whose own wording and scoring we reproduce exactly. */
 export type Instrument =
   /** Hughes, Waite, Hawkley & Cacioppo 2004, the three-item loneliness scale. */
@@ -359,7 +361,12 @@ function dayIndex(date: string): number {
  * The items for one call, by calendar date rather than by call count, so a week of missed calls
  * does not leave a resident stuck on the same two questions.
  */
-export function itemsForCall(serviceStart: string, localDate: string): ScreenItem[] {
+/**
+ * A Japanese call asks none: these items are English, and in Japanese the validated wording is the
+ * Kihon Checklist's own, which is not in this set yet.
+ */
+export function itemsForCall(serviceStart: string, localDate: string, language: Locale = 'en'): ScreenItem[] {
+  if (language !== 'en') return [];
   const day = dayIndex(localDate) - dayIndex(serviceStart);
   const slot = ((day % CYCLE_DAYS) + CYCLE_DAYS) % CYCLE_DAYS;
   return SCREEN_ITEMS.slice(slot * ITEMS_PER_CALL, slot * ITEMS_PER_CALL + ITEMS_PER_CALL);

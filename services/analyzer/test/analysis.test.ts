@@ -218,6 +218,12 @@ describe('analyse', () => {
       expect(analyse(input({ transcript: t, review: null })).detections[0]!.summary).toBe('Possible emergency found when reviewing the call');
     });
 
+    it('reads a Japanese resident\'s words with the Japanese rules', () => {
+      const t: Turn[] = [{ speaker: 'resident', text: '胸が苦しいんです', startMs: 0, endMs: 1000 }];
+      expect(analyse(input({ resident: resident({ language: 'ja' }), transcript: t, review: null })).detections[0]).toMatchObject({ rule: 'R1' });
+      expect(analyse(input({ transcript: t, review: null })).detections.filter((d) => d.rule === 'R1')).toEqual([]);
+    });
+
     it('is skipped when the emergency was already raised during the call', () => {
       const c = call({ emergency: { at: NOW.toISOString(), caseId: 'case-9', quote: 'I am tired' } });
       expect(rules(input({ call: c, review: hedged }))).toEqual([]);

@@ -110,6 +110,16 @@ describe('residents (USR-01..03)', () => {
     expect(r.staff).toEqual({ uid: 'staff-1', name: 'staff@example.org', phone: '+81300000000', voice: '+81300000000', email: 'staff@example.org' });
   });
 
+  it('records the language of the calls at registration and keeps it fixed after that', async () => {
+    const { app, as } = setup();
+    expect((await app.inject({ method: 'POST', url: '/api/residents', ...as('staff'), payload: residentInput() })).json().language).toBeUndefined();
+    const ja = await app.inject({ method: 'POST', url: '/api/residents', ...as('staff'), payload: residentInput({ language: 'ja' }) });
+    expect(ja.json().language).toBe('ja');
+    const patched = await app.inject({ method: 'PATCH', url: `/api/residents/${ja.json().id}`, ...as('staff'), payload: { language: 'en' } });
+    expect(patched.json().language).toBe('ja');
+    expect((await app.inject({ method: 'POST', url: '/api/residents', ...as('staff'), payload: residentInput({ language: 'ko' }) })).statusCode).toBe(400);
+  });
+
   it('puts only a member of the team in charge, whatever contact is typed in', async () => {
     const { app, as } = setup();
     const typed = { staff: { name: 'Someone else', phone: '+81399999999', email: 'x@example.com' } };

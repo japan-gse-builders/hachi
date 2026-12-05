@@ -162,6 +162,7 @@ export function recordingLog(): { lines: LoggedLine[]; log: Logger } {
 export async function setup(
   opts: {
     call?: Partial<CallRecord>;
+    resident?: Partial<Resident>;
     maxConversationSec?: number;
     silence?: Partial<SessionDeps['config']['silence']>;
     timing?: SessionDeps['timing'];
@@ -169,7 +170,7 @@ export async function setup(
   } = {},
 ) {
   const store = new MemoryStore();
-  await store.createResident(resident());
+  await store.createResident(resident(opts.resident));
   await store.createCallIfAbsent(callDoc(opts.call));
   const live = new FakeLive();
   const emergency = new FakeEmergency();

@@ -79,7 +79,7 @@ export const LISTENING_JSON_SCHEMA = {
 
 export const LISTENING_INSTRUCTION = [
   'You hear one side of a phone call: an older adult talking with an AI assistant. Only this person is audible.',
-  'verbatim: transcribe exactly what they say. Keep every filler (um, uh, er), repeated word, cut-off word and restart. Do not tidy or complete sentences. Leave silence out.',
+  'verbatim: transcribe exactly what they say, in the language they speak (English or Japanese). Keep every filler (um, uh, er; in Japanese えーと, あのー, うーん), repeated word, cut-off word and restart. Do not tidy or complete sentences. Leave silence out.',
   'disfluencies: each filler, immediate repetition ("the the"), false start or cut-off word ("vi- visiting"), and self-correction ("Tuesday, no, Wednesday"). quote = the few words around it as spoken; atSec = seconds from the start of the audio.',
   'audioQuality: 0 to 1, how clearly the speech can be heard on this line (1 = clear). Judge the line and background noise, not the way they speak.',
   'Answer only with JSON that matches the schema.',
