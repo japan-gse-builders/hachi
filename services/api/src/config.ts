@@ -11,6 +11,12 @@ export interface ApiConfig {
   /** Read-only too: lets "Call now" say up front that the conversation is known to be broken. */
   gateway: GatewayPolicy;
   /**
+   * F03: Gemini, for wording the follow-up questions staff ask for. Absent without GEMINI_MODEL,
+   * which is what local development wants; the deploy script sets it once the service account may
+   * call Gemini.
+   */
+  gemini?: { project: string; location: string; model: string };
+  /**
    * Staff asking Hachi to call now (issue #13): where the telephony service's dial tasks go.
    * Absent without TELEPHONY_BASE_URL, which is what local development wants.
    */
@@ -48,7 +54,15 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
     if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(`WEB_ORIGINS must be http(s) origins: ${origin}`);
     if (url.origin !== origin) throw new Error(`WEB_ORIGINS entries must be origins without a path: ${origin}`);
   }
-  return { port, recordingsBucket, corsOrigins, spend: parseSpendSettings(env), gateway: parseGatewayPolicy(env), ...callsConfig(env) };
+  return { port, recordingsBucket, corsOrigins, spend: parseSpendSettings(env), gateway: parseGatewayPolicy(env), ...geminiConfig(env), ...callsConfig(env) };
+}
+
+function geminiConfig(env: NodeJS.ProcessEnv): Pick<ApiConfig, 'gemini'> {
+  const model = env.GEMINI_MODEL?.trim();
+  if (!model) return {};
+  const project = env.GOOGLE_CLOUD_PROJECT?.trim();
+  if (!project) throw new Error('GOOGLE_CLOUD_PROJECT is not set (needed with GEMINI_MODEL)');
+  return { gemini: { project, location: env.GEMINI_LOCATION?.trim() || 'global', model } };
 }
 
 function callsConfig(env: NodeJS.ProcessEnv): Pick<ApiConfig, 'calls'> {

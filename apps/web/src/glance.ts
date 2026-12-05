@@ -21,18 +21,21 @@ export const LIFE_DOMAINS: { key: LifeDomain; label: string }[] = [
  */
 export type CellState = DomainState | 'nodata' | 'notes' | 'missed' | 'nocall' | 'notyet' | 'notshared';
 
-/** Colour is never the only signal: every state has a symbol and a word. `sev` picks the colour. */
+/**
+ * Colour is never the only signal: every state has a symbol and a word. `sev` picks the colour, and
+ * a state with a staff indicator uses that indicator's symbol (`SEVERITY`), so `?` is always ours.
+ */
 const state = (symbol: string, en: string, ja: string, tone: string, sev: Severity) => ({ symbol, get word() { return t(en, ja); }, tone, sev });
 
 export const STATES: Record<CellState, { symbol: string; word: string; tone: string; sev: Severity }> = {
   good: state('✓', 'Good', '良好', 'good', 'good'),
   mixed: state('~', 'Some concern', '少し気がかり', 'mixed', 'soon'),
   concern: state('!', 'Worth a call', '連絡をおすすめ', 'concern', 'today'),
-  unmentioned: state('?', 'Not talked about', '話に出なかった', 'quiet', 'none'),
-  nodata: state('?', 'No details', '詳細なし', 'quiet', 'none'),
-  notes: state('…', 'Notes not ready', 'メモ準備中', 'notes', 'system'),
+  unmentioned: state('–', 'Not talked about', '話に出なかった', 'quiet', 'none'),
+  nodata: state('–', 'No details', '詳細なし', 'quiet', 'none'),
+  notes: state('?', 'Notes not ready', 'メモ準備中', 'notes', 'system'),
   missed: state('×', "Didn't get through", 'つながらなかった', 'missed', 'none'),
-  nocall: state('–', 'No call', '電話なし', 'nocall', 'none'),
+  nocall: state('·', 'No call', '電話なし', 'nocall', 'none'),
   notyet: state('○', 'Not called yet', 'まだ電話前', 'notyet', 'none'),
   notshared: state('–', 'Not shared', '共有なし', 'quiet', 'none'),
 };

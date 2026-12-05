@@ -6,7 +6,7 @@
 import type { SpeechFeature } from '@hachi/core';
 
 export type Expected = 'none' | 'watch' | 'action';
-export type ChangeKind = 'none' | 'slower' | 'repairs' | 'vocabulary' | 'drift' | 'mild';
+export type ChangeKind = 'none' | 'slower' | 'repairs' | 'slower_repairs' | 'all_four' | 'vocabulary' | 'drift' | 'mild';
 export const DISFLUENCY_KINDS = ['filler', 'repetition', 'false_start', 'correction'] as const;
 export type DisfluencyKind = (typeof DISFLUENCY_KINDS)[number];
 
@@ -56,6 +56,10 @@ export interface ScriptedTurn {
   spoken: string;
   /** Silence between the end of the previous turn and the start of this one. */
   gapBeforeMs: number;
+  /** Starts over the end of the previous turn and cuts it off (`gapBeforeMs` is negative). */
+  interrupts?: boolean;
+  /** Overrides the person's speaking rate for this turn. */
+  speakingRate?: number;
 }
 
 export interface ScriptedCall {
@@ -118,7 +122,7 @@ export function gaussian(r: Rng): number {
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r());
 }
 
-function poisson(r: Rng, mean: number): number {
+export function poisson(r: Rng, mean: number): number {
   const limit = Math.exp(-mean);
   let k = 0;
   let p = r();
@@ -303,7 +307,7 @@ const QUESTIONS: Record<Topic, string[]> = {
   weather: ['How has the weather been where you are?', 'Has it been warm where you are?'],
 };
 
-const ACKS = ['That is good to hear.', 'Oh, how lovely.', 'I see.', 'Thank you for telling me.', 'That sounds nice.', 'Mm, I understand.'];
+export const ACKS = ['That is good to hear.', 'Oh, how lovely.', 'I see.', 'Thank you for telling me.', 'That sounds nice.', 'Mm, I understand.'];
 
 const SENTENCES: Record<Topic, string[]> = {
   feeling: [
@@ -408,7 +412,7 @@ const OFF_TOPIC = [
 
 const COLD = ['I have caught a bit of a cold, my throat is sore and my nose is all blocked up.', 'Sorry if I sound croaky, it is this cold.'];
 
-const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const TIMES = ['morning', 'afternoon', 'evening'];
 
 /** Words a self-correction can swap ("on Tuesday, no, Wednesday"). */
@@ -422,7 +426,7 @@ const CORRECTABLE: string[][] = [
 ];
 const FILLERS = ['um', 'uh', 'er'];
 
-function fill(r: Rng, template: string, p: PersonProfile): string {
+export function fill(r: Rng, template: string, p: PersonProfile): string {
   const rel = pick(r, p.vocab.relatives);
   const out = template
     .replace(/\{relative\}/g, `my ${rel.rel} ${rel.name}`)
@@ -448,6 +452,8 @@ export interface Effects {
   repairFactor: number;
   genericShare: number;
   offTopicShare: number;
+  /** Stock phrases drawn from only the first this many: a narrowing vocabulary repeats the same few. */
+  genericPool?: number;
 }
 
 /** Change ramps in quickly after the baseline window: 70% on day 28, full from day 30. */
@@ -463,6 +469,12 @@ export function effectsFor(change: ChangeKind, s: number): Effects {
       return { ...e, gapFactor: 1 + 0.85 * s };
     case 'repairs':
       return { ...e, repairFactor: 1 + 2 * s };
+    case 'slower_repairs':
+      return { ...e, gapFactor: 1 + 0.85 * s, repairFactor: 1 + 2 * s };
+    // Every measure at once. Digressions vary the words, so the stock phrases are a narrower set
+    // than `vocabulary` uses, to keep word variety out of its usual range in each recent call.
+    case 'all_four':
+      return { gapFactor: 1 + 0.85 * s, repairFactor: 1 + 2 * s, genericShare: 0.75 * s, offTopicShare: 0.25 * s, genericPool: 5 };
     case 'vocabulary':
       return { ...e, genericShare: 0.85 * s };
     case 'drift':
@@ -536,7 +548,7 @@ function answer(r: Rng, p: PersonProfile, topic: Topic, used: Set<string>, e: Ef
       used.add(s);
       parts.push(s);
     } else if (x < e.offTopicShare + e.genericShare) {
-      parts.push(pick(r, GENERIC));
+      parts.push(pick(r, GENERIC.slice(0, e.genericPool)));
     } else {
       const pool = SENTENCES[topic].filter((s) => !used.has(s));
       const t = pick(r, pool.length ? pool : SENTENCES[topic]);
@@ -551,19 +563,32 @@ export function callId(personId: string, day: number): string {
   return `${personId}-d${String(day).padStart(2, '0')}`;
 }
 
-export function buildCall(seed: number, p: PersonProfile, day: number): ScriptedCall {
+export interface BuildOptions {
+  /**
+   * As the live call goes (`buildSystemInstruction` in the voice gateway): Hachi says it is an AI
+   * and that the call is recorded, and always asks about meals after how they feel.
+   */
+  liveFlow?: boolean;
+}
+
+export function buildCall(seed: number, p: PersonProfile, day: number, { liveFlow = false }: BuildOptions = {}): ScriptedCall {
   const r = rng(hashSeed(seed, p.id, day));
   const strength = p.change === 'none' ? 0 : changeStrength(day);
   const cold = p.badDay === day;
   const e = cold ? { gapFactor: 1.8, repairFactor: 3, genericShare: 0, offTopicShare: 0 } : effectsFor(p.change, strength);
-  const topics: Topic[] = ['feeling', ...shuffle(r, OTHER_TOPICS).slice(0, 4)];
+  const topics: Topic[] = liveFlow
+    ? ['feeling', 'meals', ...shuffle(r, OTHER_TOPICS.filter((t) => t !== 'meals')).slice(0, 3)]
+    : ['feeling', ...shuffle(r, OTHER_TOPICS).slice(0, 4)];
+  const greeting = liveFlow
+    ? `Good morning ${p.name}, this is Hachi, an AI assistant calling for the daily check-in. The call is recorded so your care team can help.`
+    : `Good morning ${p.name}, this is Hachi calling for our daily chat.`;
   const used = new Set<string>();
   const callGap = Math.exp(0.1 * gaussian(r));
 
   const turns: ScriptedTurn[] = [];
   topics.forEach((topic, i) => {
     const q = fill(r, pick(r, QUESTIONS[topic]), p);
-    const agent = i === 0 ? `Good morning ${p.name}, this is Hachi calling for our daily chat. ${q}` : `${pick(r, ACKS)} ${q}`;
+    const agent = i === 0 ? `${greeting} ${q}` : `${pick(r, ACKS)} ${q}`;
     turns.push({ speaker: 'agent', text: agent, spoken: agent, gapBeforeMs: i === 0 ? 500 : int(r, 600, 1000) });
     const text = answer(r, p, topic, used, e, cold);
     const gap = Math.round(Math.min(9000, Math.max(600, p.gapMs * callGap * e.gapFactor * Math.exp(0.22 * gaussian(r)))));

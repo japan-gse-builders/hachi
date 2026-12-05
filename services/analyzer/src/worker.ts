@@ -2,19 +2,20 @@ import { analysisTask, requestDelivery, type TaskQueue } from '@hachi/cloud';
 import {
   analysisMicros,
   charge,
-  HISTORY_CALLS,
   itemsForCall,
   localDate,
+  parseWav,
   spendMonth,
   type AnalysisFailure,
   type AnalysisGap,
   type Detection,
   type Locale,
+  type PcmAudio,
   type RuleId,
   type SpendSettings,
   type TimingSource,
 } from '@hachi/core';
-import { callMediaState, NotFoundError, recordContactRequest, recordDetections, recordLonelinessNotice, type CallRecord, type Store } from '@hachi/store';
+import { callMediaState, findAskedFollowUp, listSpeechHistory, NotFoundError, recordContactRequest, recordDetections, recordLonelinessNotice, settleFollowUp, type CallRecord, type Store } from '@hachi/store';
 import { analyse } from './analysis.js';
 import { ReviewError, type CallReviewer, type ModelReview } from './model.js';
 import { measureRecording, type RecordingSource, type SpeechListener } from './voice.js';
@@ -88,6 +89,14 @@ function classifyFailure(part: AnalysisGap['part'], err: unknown, stored = true)
 
 const leaseActive = (c: CallRecord, nowIso: string) => !!c.analysisLease && c.analysisLease > nowIso;
 
+function parsedOrUndefined(wav: Buffer): PcmAudio | undefined {
+  try {
+    return parseWav(wav);
+  } catch {
+    return undefined;
+  }
+}
+
 /** True while a pass staff asked for has not run yet: a finished pass is newer than the request. */
 const reanalysisDue = (c: CallRecord) => {
   const asked = c.reanalysis?.requestedAt;
@@ -110,6 +119,9 @@ async function withoutRepeats(store: Store, call: CallRecord, detections: Detect
       ),
   );
 }
+
+/** How long after the last stream of a call ended it is taken to be over, if telephony never said so. */
+const FOLLOW_UP_OVER_AFTER_MS = 5 * 60 * 1000;
 
 /**
  * QUE-02, FAM-03, DET-01..04, SPK-01..04, CNV-07: analyses one finished call. `attempt` is the
@@ -169,29 +181,40 @@ export async function analyzeCall(deps: WorkerDeps, ref: CallRef, attempt = 0): 
     const { recordings, listener } = deps;
     const audioUri = call.source !== 'imported' && spoke && recordings && listener ? call.audioUri : undefined;
     let stored = false;
+    // F03: the approved question this call was told to put, if any. Staff-requested and imported calls are never told one.
+    const askedFollowUp = call.source !== 'imported' && call.trigger !== 'staff' ? await findAskedFollowUp(store, ref.residentId, call.id) : null;
+    // Kept for F02, which needs the same recording again; an object so TypeScript does not narrow it to undefined.
+    const kept: { wav?: Buffer } = {};
     const [reviewed, measured] = await Promise.allSettled([
       spoke
         ? deps.reviewer.review({
             preferredName: resident.preferredName,
             transcript,
             staffLocale: config.staffLocale,
+            ...(resident.language ? { language: resident.language } : {}),
             // A call staff asked for does not ask the set questions (issue #13), so there are no
             // answers in it to look for, and none the model should think it found.
             items:
               call.trigger === 'staff'
                 ? []
-                : itemsForCall(resident.serviceStartedAt.slice(0, 10), call.localDate ?? localDate(new Date(call.startedAt), resident.timeZone)),
+                : itemsForCall(
+                    resident.serviceStartedAt.slice(0, 10),
+                    call.localDate ?? localDate(new Date(call.startedAt), resident.timeZone),
+                    resident.language,
+                  ),
+            ...(askedFollowUp ? { followUp: { question: askedFollowUp.followUp.question } } : {}),
             // Charged, not reserved. The call has already happened; reviewing it is not something
             // the budget is allowed to refuse, only something it has to know about.
             onUsage: (t) => void chargeTokens(deps, t),
           })
         : Promise.resolve(null),
       audioUri
-        ? recordings!.read(audioUri).then((wav) => {
+        ? recordings!.read(audioUri).then((data) => {
             stored = true;
+            kept.wav = data;
             // Listening is a second Gemini request, with a minute of audio as its prompt. Left
             // uncharged it was the largest thing the ledger could not see in normal operation.
-            return measureRecording(wav, transcript, listener!, (t) => void chargeTokens(deps, t));
+            return measureRecording(data, transcript, listener!, (t) => void chargeTokens(deps, t));
           })
         : Promise.resolve(null),
     ]);
@@ -213,8 +236,10 @@ export async function analyzeCall(deps: WorkerDeps, ref: CallRef, attempt = 0): 
     const voice = measured.status === 'fulfilled' ? measured.value : null;
     const timing: TimingSource = call.source === 'imported' ? 'transcript' : (voice ?? 'unavailable');
     const audioQuality = voice?.audioQuality ?? undefined;
+    // F02 only: an unreadable file just means no answer clips, never a failed analysis.
+    const audio = kept.wav ? parsedOrUndefined(kept.wav) : undefined;
 
-    const history = (await store.listCalls(ref.residentId, { limit: HISTORY_CALLS })).filter((c) => c.id !== call.id);
+    const history = (await listSpeechHistory(store, resident)).filter((c) => c.id !== call.id);
     const result = analyse({
       resident,
       call,
@@ -223,6 +248,7 @@ export async function analyzeCall(deps: WorkerDeps, ref: CallRef, attempt = 0): 
       review,
       timing,
       ...(audioQuality !== undefined ? { audioQuality } : {}),
+      ...(audio ? { audio } : {}),
       model: deps.reviewer.model,
       ...(modelError ? { modelError } : {}),
       ...(voiceError ? { voiceError } : {}),
@@ -276,7 +302,20 @@ export async function analyzeCall(deps: WorkerDeps, ref: CallRef, attempt = 0): 
       if (deps.notifications && queued.length) await requestDelivery(deps.notifications, queued);
     }
 
-    await release(result.update, transcript.length);
+    // F03: settled from this call, once it has been read. An error here leaves the call unreleased and
+    // the task is retried, which is safe: settling a question that is already settled changes nothing.
+    // A conversation can reconnect after the first stream ends, so "no answer" is only said of a call
+    // that is over: telephony has stamped its end, or the last stream ended a good while ago.
+    // A question left open on a call that may not be over keeps the call pending, so that the sweep
+    // comes back to it once the call is over; otherwise nothing would ever settle it.
+    let stillOpen = false;
+    if (askedFollowUp) {
+      const over = Boolean(call.endedAt) || !call.conversation || now.getTime() - Date.parse(call.conversation.at) >= FOLLOW_UP_OVER_AFTER_MS;
+      const settled = await settleFollowUp(store, askedFollowUp, call.id, transcript, review?.followUp, now, deps.newId, over);
+      stillOpen = !over && (settled === null || settled.status === 'asked');
+    }
+
+    await release(result.update, stillOpen ? undefined : transcript.length);
     const errors = [modelError, voiceError].filter((e): e is string => !!e);
     return {
       outcome: 'analyzed',

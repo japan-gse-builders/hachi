@@ -81,6 +81,28 @@ describe('EmergencyService', () => {
     expect(queue.tasks.size).toBe(1);
     const outbox = await store.listOutboxByCase('case-1');
     expect(new Set(outbox.map((e) => e.id)).size).toBe(outbox.length);
+    // The retries reused the record instead of adding the same detection again.
+    expect((await store.listCasesByResident(IDS.residentId))[0]!.detections).toHaveLength(1);
+  });
+
+  it('opens a new case when the one it found was closed before the write', async () => {
+    const { store, service, r } = await setup();
+    const input = { resident: r, callId: IDS.callId, quote: 'Help me', category: 'calling_for_help' as const, confidence: 0.9 };
+    await service.raise(input);
+    await store.createCallIfAbsent(callDoc({ id: 'call-2' }));
+    const list = store.listCasesByResident.bind(store);
+    // Staff press Done between the read and the transaction.
+    store.listCasesByResident = async (id) => {
+      const found = await list(id);
+      await store.mutateCase('case-1', (c) => ({ case: { ...c, status: 'closed' }, events: [] }));
+      return found;
+    };
+    await service.raise({ ...input, callId: 'call-2' });
+    store.listCasesByResident = list;
+    const cases = await store.listCasesByResident(IDS.residentId);
+    expect(cases.map((c) => [c.id, c.status])).toEqual([['case-1', 'closed'], ['case-2', 'open']]);
+    expect((await store.getCall(IDS.residentId, 'call-2'))!.emergency!.caseId).toBe('case-2');
+    expect((await store.listOutboxByCase('case-2')).length).toBeGreaterThan(0);
   });
 
   it('queues the notifications for immediate delivery, also when retried', async () => {

@@ -1,5 +1,5 @@
 import { dateLocale, getLang, t } from './i18n';
-import type { SpeechBaseline, SpeechPoint, SpeechStatus, UsualRange } from './types';
+import type { ComparedAnswer, SpeechBaseline, SpeechPoint, SpeechStatus, UsualRange } from './types';
 
 type Method = 'audio' | 'transcript';
 
@@ -93,6 +93,80 @@ export function shortValue(key: string, v: number): string {
   const f = speechFeatures().find((x) => x.key === key);
   if (!f) return String(v);
   return `${(v * f.scale).toFixed(f.scale === 100 ? 0 : 1)}${f.suffix}`;
+}
+
+/** Which way each measure moves when speech gets harder, so a change can be marked as worrying or not. */
+const CONCERN_WHEN: Record<string, 'higher' | 'lower'> = {
+  responseLatencyMs: 'higher',
+  repairRate: 'higher',
+  lexicalDiversity: 'lower',
+  topicCoherence: 'lower',
+};
+
+/** A change smaller than this, against the usual average, is shown as "about the same". */
+const SAME_WITHIN = 0.03;
+
+export type ChangeTone = 'concern' | 'better' | 'same' | 'unknown';
+
+export interface ChangeView {
+  tone: ChangeTone;
+  /** "↑", "↓" or "→"; a shape as well as a colour, so the direction does not depend on seeing the colour. */
+  arrow: '↑' | '↓' | '→';
+  /** "slower than usual", "less varied than usual", "about the same as usual". */
+  words: string;
+  /** "+100%" or "−25%"; '' when the usual average is zero or the measure is not known. */
+  percent: string;
+}
+
+/** F02: how the recent average of one measure moved against the usual average. */
+export function describeChange(c: { feature: string; baselineMean: number; recentMean: number }): ChangeView {
+  const info = speechFeatures().find((f) => f.key === c.feature);
+  const concernWhen = CONCERN_WHEN[c.feature];
+  if (!info || !concernWhen) return { tone: 'unknown', arrow: c.recentMean > c.baselineMean ? '↑' : c.recentMean < c.baselineMean ? '↓' : '→', words: t('changed', '変化あり'), percent: '' };
+  const diff = c.recentMean - c.baselineMean;
+  const ratio = c.baselineMean === 0 ? (diff === 0 ? 0 : Infinity) : diff / Math.abs(c.baselineMean);
+  if (Math.abs(ratio) < SAME_WITHIN) return { tone: 'same', arrow: '→', words: t('about the same as usual', 'いつもとほぼ同じ'), percent: '' };
+  const up = diff > 0;
+  const percent = Number.isFinite(ratio) ? `${up ? '+' : '−'}${Math.round(Math.abs(ratio) * 100)}%` : '';
+  return {
+    tone: (up ? 'higher' : 'lower') === concernWhen ? 'concern' : 'better',
+    arrow: up ? '↑' : '↓',
+    words: up ? info.higher : info.lower,
+    percent,
+  };
+}
+
+/** F02: how long they took to start answering this time against the usual answer, when both are known. */
+export function answerTimeChange(usualMs: number | null | undefined, recentMs: number | null | undefined): { tone: 'concern' | 'better'; text: string } | null {
+  if (typeof usualMs !== 'number' || typeof recentMs !== 'number') return null;
+  const diff = recentMs - usualMs;
+  if (Math.abs(diff) < 500) return null;
+  const secs = (Math.abs(diff) / 1000).toFixed(1);
+  return diff > 0
+    ? { tone: 'concern', text: t(`${secs} s slower than the usual answer`, `いつもの回答より ${secs} 秒遅い`) }
+    : { tone: 'better', text: t(`${secs} s quicker than the usual answer`, `いつもの回答より ${secs} 秒速い`) };
+}
+
+const REPAIR_KIND: Record<NonNullable<ComparedAnswer['repairs']>[number]['kind'], [string, string]> = {
+  filler: ['filler', 'つなぎ言葉'],
+  repetition: ['repeated word', '繰り返し'],
+  false_start: ['false start', '言い出しのやり直し'],
+  correction: ['correction', '言い直し'],
+};
+
+/**
+ * F02: the stops and restarts heard in one answer, said as they are and not marked as a change: a
+ * single short answer has too few words to compare with the usual one.
+ */
+export function answerRepairs(repairs: ComparedAnswer['repairs']): { count: string; heard: string[] } | null {
+  if (!repairs) return null;
+  const n = repairs.length;
+  return {
+    count: n === 0
+      ? t('No stops or restarts heard', '言いよどみ・言い直しはありませんでした')
+      : t(`${n} ${n === 1 ? 'stop or restart' : 'stops and restarts'} heard`, `言いよどみ・言い直しが ${n} 回ありました`),
+    heard: repairs.map((r) => t(`“${r.quote}” (${t(...REPAIR_KIND[r.kind])})`, `「${r.quote}」（${t(...REPAIR_KIND[r.kind])}）`)),
+  };
 }
 
 export function formatDay(iso: string): string {

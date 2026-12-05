@@ -58,6 +58,25 @@ describe('text features (SPK-01)', () => {
     expect(mattr(repetitive)).toBeCloseTo(10 / 50, 5);
   });
 
+  it('splits Japanese into words, without the punctuation or the spaces between transcript fragments', () => {
+    const tokens = tokenize('今日は 公園に行って、孫と遊びました。');
+    expect(tokens).toContain('公園');
+    expect(tokens).toContain('孫');
+    expect(tokens.some((t) => /[、。\s]/.test(t))).toBe(false);
+  });
+
+  it('measures MATTR on Japanese, which the ASCII-only splitter could not', () => {
+    const varied = '朝はパンを食べて、昼は近所の公園を散歩して、午後は庭の花に水をやって、夕方は娘と電話で話しました。夜はテレビで相撲を見ました。';
+    const repetitive = 'はい、はい。そうですね、はい。はい、そうです。そうですね。はい、はい。そうですね、はい。';
+    expect(mattr(tokenize(varied))!).toBeGreaterThan(mattr(tokenize(repetitive))!);
+  });
+
+  it('counts Japanese fillers and self-corrections', () => {
+    expect(repairRate('今日は公園に行きました')).toBe(0);
+    const text = 'えーと、今日は、火曜日じゃなくて水曜日に、あのー、病院に行きます';
+    expect(repairRate(text)).toBeCloseTo((3 / tokenize(text).length) * 100, 5);
+  });
+
   it('counts self-repairs, fillers, repetitions and cut-off words', () => {
     expect(repairRate('')).toBeNull();
     expect(repairRate('I went to the shop')).toBe(0);

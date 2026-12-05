@@ -35,6 +35,34 @@ describe('fictional companies', () => {
     expect(new Set(paths).size).toBe(paths.length);
   });
 
+  it('gives each patient a week of different conversations that match their summaries', () => {
+    const data = buildDemoData(NOW);
+    for (const patient of data.residents) {
+      const history = data.calls.filter((c) => c.residentId === patient.id);
+      const said = history.map((c) => c.transcript!.filter((t) => t.speaker === 'resident').map((t) => t.text).join(' '));
+      expect(new Set(said).size).toBe(history.length);
+      for (const call of history) {
+        const [opening] = call.transcript!;
+        expect(opening!.text).toMatch(new RegExp(`^Good (morning|afternoon|evening), ${patient.preferredName}\\. `));
+        expect(call.durationSec! * 1000).toBeGreaterThanOrEqual(call.transcript!.at(-1)!.endMs);
+        expect(call.analysis!.turns).toBe(call.transcript!.length);
+        for (const tag of call.wellbeing!.tags) expect(call.transcript![tag.turn]!.speaker).toBe('resident');
+      }
+    }
+    for (const c of data.cases) {
+      for (const e of c.detections.flatMap((d) => d.evidence)) {
+        const call = data.calls.find((x) => x.residentId === c.residentId && x.id === e.callId)!;
+        expect(call.transcript!.find((t) => t.startMs === e.startMs)?.text).toContain(e.quote);
+      }
+    }
+    // Paused patients stop being called: their last call is days old and says why.
+    for (const patient of data.residents.filter((r) => !r.active)) {
+      const last = data.calls.find((c) => c.residentId === patient.id && c.id === 'demo-call-1')!;
+      expect(NOW.getTime() - Date.parse(last.startedAt!)).toBeGreaterThan(2 * 86_400_000);
+      expect(last.transcript!.map((t) => t.text).join(' ')).toContain('while I am away');
+    }
+  });
+
   it('keeps hosted demo records away from real people and outbound processing', () => {
     const data = buildDemoData(NOW);
     expect(data.organizations.every((o) => !o.verifiedAt)).toBe(true);

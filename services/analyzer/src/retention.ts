@@ -1,4 +1,4 @@
-import { retentionCutoff, type CallMediaRetention } from '@hachi/core';
+import { retentionCutoff, type CallMediaRetention, type FollowUp } from '@hachi/core';
 import { callMediaState, compareMediaCursor, stripCallMediaText, type CallMediaCursor, type CallRecord, type Resident, type Store } from '@hachi/store';
 
 export interface RecordingDeletion {
@@ -39,9 +39,11 @@ async function markExpired(store: Store, resident: Resident, policy: CallMediaRe
 }
 
 async function scrubEvidence(store: Store, resident: Resident, ids: ReadonlySet<string>): Promise<void> {
+  const quotedFollowUp = (f: FollowUp) => Boolean(f.result?.quote && f.result.callId && ids.has(f.result.callId));
   const cases = await store.listCasesByResident(resident.id);
   for (const c of cases) {
-    if (c.orgId !== resident.orgId || !c.detections.some((d) => d.evidence.some((e) => e.quote && ids.has(e.callId)))) continue;
+    if (c.orgId !== resident.orgId) continue;
+    if (!c.detections.some((d) => d.evidence.some((e) => e.quote && ids.has(e.callId))) && !c.followUps?.some(quotedFollowUp)) continue;
     await store.mutateCase(c.id, (current) => ({
       case: {
         ...current,
@@ -49,6 +51,17 @@ async function scrubEvidence(store: Store, resident: Resident, ids: ReadonlySet<
           ...d,
           evidence: d.evidence.map((e) => ids.has(e.callId) ? { ...e, quote: '' } : e),
         })),
+        // F03: the resident's words from an answer are a verbatim copy of the transcript too. The
+        // summary of what they said, which is care information, stays.
+        ...(current.followUps
+          ? {
+              followUps: current.followUps.map((f) => {
+                if (!quotedFollowUp(f)) return f;
+                const { quote: _quote, startMs: _start, endMs: _end, ...result } = f.result!;
+                return { ...f, result };
+              }),
+            }
+          : {}),
       },
       events: [],
     }));

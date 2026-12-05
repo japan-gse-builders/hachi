@@ -105,8 +105,11 @@ export class FakeLive implements LiveConnector {
 export class FakeEmergency implements EmergencyRaiser {
   readonly raised: EmergencyInput[] = [];
   failures = 0;
+  /** When set, the record is not written until this resolves. */
+  gate?: Promise<void>;
 
   async raise(input: EmergencyInput): Promise<void> {
+    if (this.gate) await this.gate;
     if (this.failures > 0) {
       this.failures--;
       throw new Error('firestore unavailable');
@@ -159,6 +162,7 @@ export function recordingLog(): { lines: LoggedLine[]; log: Logger } {
 export async function setup(
   opts: {
     call?: Partial<CallRecord>;
+    resident?: Partial<Resident>;
     maxConversationSec?: number;
     silence?: Partial<SessionDeps['config']['silence']>;
     timing?: SessionDeps['timing'];
@@ -166,7 +170,7 @@ export async function setup(
   } = {},
 ) {
   const store = new MemoryStore();
-  await store.createResident(resident());
+  await store.createResident(resident(opts.resident));
   await store.createCallIfAbsent(callDoc(opts.call));
   const live = new FakeLive();
   const emergency = new FakeEmergency();

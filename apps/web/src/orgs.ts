@@ -11,7 +11,7 @@ export interface MembershipSummary {
   orgStatus: 'active' | 'suspended';
   /** Until Hachi verifies the organization, it rings, alerts and shows nobody (see `UnverifiedNotice`). */
   verified: boolean;
-  /** Reaches only its registered test phones, and the API masks every number (see `DemoNotice`). */
+  /** Reaches only its registered test phones, and the API masks every number. */
   demo: boolean;
 }
 
@@ -215,6 +215,8 @@ function describeAuditJa(e: AuditEntry, who: string, d: NonNullable<AuditEntry['
   }
 }
 
+const FOLLOW_UP_STEP: Record<string, string> = { drafted: 'Drafted', redrafted: 'Drafted again', approved: 'Approved', discarded: 'Discarded' };
+
 /** What happened, in a sentence an admin can scan. */
 export function describeAudit(e: AuditEntry): string {
   const who = e.target?.label ?? e.target?.id ?? '';
@@ -271,6 +273,8 @@ export function describeAudit(e: AuditEntry): string {
       return `${d.decision === 'approve' ? 'Approved' : 'Rejected'} a message ${who} asked for${d.by === 'family' ? ', as their family' : ''}`;
     case 'case.updated':
       return `Updated a case (${String(d.fields ?? '').split(',').join(', ')})`;
+    case 'case.follow_up':
+      return `${FOLLOW_UP_STEP[String(d.step)] ?? 'Changed'} a follow-up question on a case`;
     default:
       return e.action;
   }

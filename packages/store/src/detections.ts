@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { applyDetections, familyEmergencyNotice, planNotifications, type CaseChange, type ContactChannel, type Detection, type Locale } from '@hachi/core';
+import { applyDetections, familyEmergencyNotice, planNotifications, type Case, type CaseChange, type ContactChannel, type Detection, type Locale } from '@hachi/core';
 import type { OutboxEntry, Resident } from './model.js';
 import type { Store } from './types.js';
 
@@ -43,14 +43,19 @@ export async function recordDetections(
       continue;
     }
     let change: CaseChange | undefined;
+    let created: Case | undefined;
     await store.mutateCase(open.id, (current) => {
       const r = applyDetections([current], [d], opts.newId);
       change = r.changes[0];
+      // Closed by staff since it was listed: the detection starts a case of its own, written below.
+      created = r.cases.find((c) => c.id !== current.id);
+      if (created) return { case: current, events: [] };
       const next = { ...current, ...r.cases[0]! };
       // A staff urgency the detection went above is deleted from `r.cases[0]`, so `current` must not bring it back.
       if (!r.cases[0]!.staffUrgency) delete next.staffUrgency;
       return { case: next, events: [] };
     });
+    if (created) await store.putCase({ ...created, orgId: resident.orgId });
     changes.push(change!);
   }
 

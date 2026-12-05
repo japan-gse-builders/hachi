@@ -228,6 +228,20 @@ describe('emergency routes', () => {
     expect((await app.inject(twilioPost('/twilio/alert-response', { Digits: '1' }))).body).toBe('<Response><Hangup/></Response>');
 
     expect((await app.inject(twilioPost('/twilio/hold', {}))).body).toContain('<Pause');
+    expect((await app.inject(twilioPost(`/twilio/hold?${qs}`, {}))).body).toContain(`/twilio/hold?${qs.replace(/&/g, '&amp;')}</Redirect>`);
+  });
+
+  it('does not write phone numbers into the logs of an emergency transfer', async () => {
+    const lines: string[] = [];
+    const { deps, store, telephony } = await withEmergency();
+    const app = buildApp({ ...deps, verifier: new FakeVerifier(), twilioAuthToken: AUTH_TOKEN, logger: { level: 'info', stream: { write: (l: string) => void lines.push(l) } } });
+    telephony.failWith(new Error('Twilio 400: Account not authorized to call +16285550123'));
+    await app.inject({ method: 'POST', url: '/tasks/emergency-transfer', headers: auth, payload: IDS });
+    expect(await store.getCall('res-1', IDS.callId)).toBeTruthy();
+    const logged = lines.join('');
+    expect(logged).toContain('emergency transfer');
+    expect(logged).not.toMatch(/\+\d{8,}/);
+    expect(logged).toContain('•••• 0123');
   });
 
   it('rejects unsigned TwiML requests', async () => {

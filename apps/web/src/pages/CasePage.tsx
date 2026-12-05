@@ -7,8 +7,10 @@ import { PhoneLink } from '../components/PhoneLink';
 import { CaseCalls } from '../components/CaseCalls';
 import { CaseDecision } from '../components/CaseDecision';
 import { CaseAbout, CaseHistory, CaseNotifications } from '../components/CaseRecords';
+import { FollowUpSection } from '../components/FollowUpCard';
 import { ResidentAvatar } from '../components/ResidentAvatar';
 import { expiredMediaLabel, isMediaExpired, RecordingPlayer } from '../components/RecordingPlayer';
+import { SpeechCompareCard } from '../components/SpeechCompareCard';
 import { ScreeningCard } from '../components/ScreeningCard';
 import { IndicatorBar, SeverityChip, SignalsLegend } from '../components/Signals';
 import { SpeechTrendCard } from '../components/SpeechTrendCard';
@@ -259,12 +261,21 @@ function CaseView({ id }: { id: string }) {
       </header>
 
       <div className="card case-sections">
+        {detail.speechComparison && (
+          <details className="disclosure case-section" open>
+            <summary>Earlier calls and recent calls</summary>
+            <div className="disclosure-body">
+              <SpeechCompareCard residentId={resident.id} comparison={detail.speechComparison} name={resident.preferredName || resident.name} />
+            </div>
+          </details>
+        )}
         <details className="disclosure case-section" ref={decision}>
           <summary>{t('Status, urgency and rank', '状態・緊急度・順位')}</summary>
           <div className="disclosure-body">
             <CaseDecision detail={detail} onSave={save} />
           </div>
         </details>
+        <FollowUpSection detail={detail} onChanged={() => load()} />
         <details className="disclosure case-section">
           <summary>{t('Call history and transcripts', '通話履歴と文字起こし')}</summary>
           <div className="disclosure-body stack">

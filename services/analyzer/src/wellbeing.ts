@@ -15,11 +15,14 @@ const NOT_FOR_FAMILY = [
   /\b(dementia|alzheimer\S*|depress\S*|diagnos\S*|disease|disorder|syndrome|cognitive|stroke|parkinson\S*|delirium|infection|confus\S*)\b/i,
   /\b(speech|slurr\S*|stammer\S*|stutter\S*|mumbl\S*|medication\S*|medicine\S*|pills?)\b/i,
   /\b(spoke|speaking|talked|talking)\s+(very\s+|more\s+|a\s+bit\s+|rather\s+)?(slow\S*|unclear\S*|halting\S*)/i,
+  /認知症|アルツハイマー|うつ病|鬱|診断|疾患|症候群|認知機能|脳卒中|脳梗塞|パーキンソン|せん妄|感染症|混乱/,
+  /話し方|喋り方|しゃべり方|ろれつ|呂律|どもり|口ごも|言葉に詰ま|薬|服薬/,
 ];
 /** Without a mood tag the family's mood tile says "not talked about", so the headline must not say otherwise. */
 const MOOD_WORDS = [
   /\b(cheer\S*|happy|happily|upbeat|content|contented|jolly|chirpy|relaxed|calm|lonely|anxious|worried|sad|gloomy|glum|irritab\S*|grumpy|frustrated|stressed|nervous|spirits|mood)\b/i,
   /\b(feel\S*|felt|seem\S*|sound\S*)\s+(a\s+bit\s+|a\s+little\s+|quite\s+|rather\s+)?(down|low|flat)\b/i,
+  /機嫌|気分|楽しそう|嬉しそう|うれしそう|明るい様子|穏やか|落ち着いた様子|寂し|さびし|淋し|不安|心配そう|悲し|落ち込|憂うつ|憂鬱|イライラ|いらいら|ストレス|元気がな/,
 ];
 
 const minConfidence = (id: WellbeingTagId, basis: ModelTag['basis']) =>

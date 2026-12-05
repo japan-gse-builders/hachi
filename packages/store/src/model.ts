@@ -1,5 +1,6 @@
 import type {
   AnalysisGap,
+  AnswerClip,
   Case,
   CallConsent,
   CallSlot,
@@ -10,8 +11,10 @@ import type {
   ContactRequest,
   DeliveryReport,
   DomainState,
+  FollowUp,
   IntakeObservation,
   ItemAnswer,
+  Locale,
   OutboxMessage,
   Turn,
   Urgency,
@@ -86,6 +89,8 @@ export interface Resident {
   preferredName: string;
   phone: string;
   channel: CallChannel;
+  /** The language Hachi speaks with them and the family summaries are written in. Absent means English. */
+  language?: Locale;
   /** Daily call time, HH:mm in `timeZone` (CNV-01). */
   callTime: string;
   timeZone: string;
@@ -235,6 +240,8 @@ export interface CallAnalysis {
   memory: CallMemory;
   /** The call's set screening questions that the resident actually answered. */
   answers?: ItemAnswer[];
+  /** F02: where each answer sits in the recording, so staff can hear it. Absent without a recording. */
+  clips?: AnswerClip[];
   /** The resident asked for someone to ring them (kept whether or not a message could be sent). */
   contactRequest?: ContactRequest;
   /**
@@ -279,6 +286,8 @@ export interface EmergencyLeg {
   to: string;
   providerCallId?: string;
   error?: string;
+  /** The error may clear up, so a retried transfer rings this leg again; otherwise it never does. */
+  retryable?: boolean;
 }
 
 export interface EmergencyState {
@@ -287,6 +296,8 @@ export interface EmergencyState {
   quote?: string;
   /** Outbound alert calls to family and staff who are offered to join the resident's call. */
   legs?: EmergencyLeg[];
+  /** The transfer has finished and rang nobody, so the hold message must not say help is being reached. */
+  nobodyRung?: boolean;
 }
 
 /**
@@ -358,9 +369,23 @@ export interface StoredCase extends Case {
   assignment?: CaseAssignment;
   outcome?: CaseOutcome;
   closedAt?: string;
+  /** F03: questions staff asked Hachi to put to the resident on a later call, newest last. */
+  followUps?: FollowUp[];
 }
 
-export type CaseEventType = 'status_changed' | 'urgency_changed' | 'rank_changed' | 'closed' | 'claimed';
+export type CaseEventType =
+  | 'status_changed'
+  | 'urgency_changed'
+  | 'rank_changed'
+  | 'closed'
+  | 'claimed'
+  | 'follow_up_approved'
+  | 'follow_up_discarded'
+  | 'follow_up_answered'
+  | 'follow_up_unconfirmed';
+
+/** Recorded against cases for what the system itself did, such as settling a follow-up after a call. */
+export const SYSTEM_ACTOR = 'system';
 
 /** PRI-06: every staff correction is kept with the automatic value at that time. */
 export interface CaseEvent {

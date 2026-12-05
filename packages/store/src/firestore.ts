@@ -132,6 +132,7 @@ export class FirestoreStore implements Store, AccountStore {
   async listCalls(residentId: string, opts: ListCallsOptions = {}): Promise<CallRecord[]> {
     let q = this.callsCol(residentId).orderBy('startedAt', 'desc');
     if (opts.since) q = q.where('startedAt', '>=', opts.since);
+    if (opts.until) q = q.where('startedAt', '<', opts.until);
     if (opts.limit) q = q.limit(opts.limit);
     const snap = await q.get();
     return snap.docs.map((d) => d.data() as CallRecord);

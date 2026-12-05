@@ -41,6 +41,67 @@ export function parseWav(buf: Buffer): PcmAudio {
   throw new Error('WAV has no data');
 }
 
+export interface WavLayout {
+  channels: number;
+  sampleRate: number;
+  /** Where the samples start, and how many bytes of them the file declares. */
+  dataOffset: number;
+  dataBytes: number;
+}
+
+/**
+ * The layout of a 16-bit PCM WAV from the start of the file. Null while `head` does not reach the
+ * samples yet, so a caller reading a stream can keep reading.
+ */
+export function wavLayout(head: Buffer): WavLayout | null {
+  if (head.length < 12) return null;
+  if (head.toString('ascii', 0, 4) !== 'RIFF' || head.toString('ascii', 8, 12) !== 'WAVE') throw new Error('Not a WAV file');
+  let offset = 12;
+  let fmt: { channels: number; sampleRate: number } | undefined;
+  while (offset + 8 <= head.length) {
+    const id = head.toString('ascii', offset, offset + 4);
+    const size = head.readUInt32LE(offset + 4);
+    const body = offset + 8;
+    if (id === 'fmt ') {
+      if (body + 16 > head.length) return null;
+      if (head.readUInt16LE(body) !== 1 || head.readUInt16LE(body + 14) !== 16) throw new Error('Only 16-bit PCM WAV is supported');
+      fmt = { channels: head.readUInt16LE(body + 2), sampleRate: head.readUInt32LE(body + 4) };
+    } else if (id === 'data') {
+      if (!fmt) throw new Error('WAV data before format');
+      return { ...fmt, dataOffset: body, dataBytes: size };
+    }
+    offset = body + size + (size % 2);
+  }
+  return null;
+}
+
+/** The byte range of the samples between `startMs` and `endMs`, clamped to the declared data. */
+export function wavRange(layout: WavLayout, startMs: number, endMs: number): { start: number; end: number } {
+  const frameBytes = 2 * layout.channels;
+  const frames = Math.floor(layout.dataBytes / frameBytes);
+  const frameAt = (ms: number) => Math.min(frames, Math.max(0, Math.round((ms / 1000) * layout.sampleRate)));
+  return { start: layout.dataOffset + frameAt(startMs) * frameBytes, end: layout.dataOffset + frameAt(endMs) * frameBytes };
+}
+
+/** A WAV holding `samples`, which must be whole frames in `layout`'s format. */
+export function wavWith(layout: WavLayout, samples: Buffer): Buffer {
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + samples.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(layout.channels, 22);
+  header.writeUInt32LE(layout.sampleRate, 24);
+  header.writeUInt32LE(layout.sampleRate * 2 * layout.channels, 28);
+  header.writeUInt16LE(2 * layout.channels, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(samples.length, 40);
+  return Buffer.concat([header, samples]);
+}
+
 export function monoWav(samples: Int16Array, sampleRate: number): Buffer {
   const data = Buffer.alloc(samples.length * 2);
   for (let i = 0; i < samples.length; i++) data.writeInt16LE(samples[i]!, i * 2);
@@ -122,9 +183,9 @@ export function mergeSegments(segments: Segment[], gapMs: number): Segment[] {
 }
 
 /** Hachi's speech is treated as one turn unless it pauses this long. */
-const AGENT_TURN_GAP_MS = 800;
+export const AGENT_TURN_GAP_MS = 800;
 /** Room echo of Hachi's own voice can reach the resident's line just after Hachi stops. */
-const ECHO_GUARD_MS = 150;
+export const ECHO_GUARD_MS = 150;
 const MAX_RESPONSE_MS = 20_000;
 
 export interface ResponseGap {

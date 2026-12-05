@@ -1,5 +1,5 @@
 import type { GoogleGenAI } from '@google/genai';
-import { ANSWER_LABELS, WELLBEING_TAG_IDS, WELLBEING_TAGS, type Locale, type ScreenItem, type TagBasis, type Turn } from '@hachi/core';
+import { ANSWER_LABELS, WELLBEING_TAG_IDS, WELLBEING_TAGS, type FollowUpReview, type Locale, type ScreenItem, type TagBasis, type Turn } from '@hachi/core';
 import { z } from 'zod';
 
 /** A wellbeing tag as the model returned it; `id` is checked against the vocabulary later. */
@@ -26,14 +26,20 @@ export interface ModelReview {
   answers: { itemId: string; answer: string; turn: number }[];
   /** The resident asked for someone to ring them; absent when they did not. */
   contactRequest?: { who: string; confirmed: boolean; turn: number };
+  /** F03: whether Hachi put the approved follow-up question, and what the resident answered. Absent when none was asked of this call. */
+  followUp?: FollowUpReview;
 }
 
 export interface ReviewInput {
   preferredName: string;
   transcript: Turn[];
   staffLocale: Locale;
+  /** What the call was in, which is also what family read. Absent means English. */
+  language?: Locale;
   /** The set questions this call was told to ask; nothing else can be answered. */
   items?: readonly ScreenItem[];
+  /** F03: the approved question this call was told to put, word for word. */
+  followUp?: { question: string };
   /**
    * What the request cost, as the provider reported it, for the monthly spend ledger. Passed in
    * rather than returned so that a reviewer which cannot report usage — the caches and replayers
@@ -85,6 +91,19 @@ const answers = z
   .catch([])
   .transform((xs) => xs.flatMap((x) => answer.safeParse(x).data ?? []).slice(0, MAX_ANSWERS));
 
+/**
+ * Dropped rather than fatal, like a tag. A turn number that points nowhere is not trusted here: the
+ * worker checks it against the transcript before anything is recorded.
+ */
+const followUp = z
+  .unknown()
+  .catch(null)
+  .transform((x) =>
+    z
+      .object({ asked: z.boolean(), askedTurn: turn, answerTurn: turn.nullable().catch(null), summary: text(300).catch('') })
+      .safeParse(x).data,
+  );
+
 export const reviewSchema = z.object({
   emergencies: z
     .array(z.object({ turn, quote: text(400), symptom: text(120), confidence: z.number().min(0).max(1) }))
@@ -112,6 +131,7 @@ export const reviewSchema = z.object({
     .unknown()
     .catch(null)
     .transform((x) => z.object({ who: text(80), confirmed: z.boolean(), turn }).safeParse(x).data),
+  followUp,
 });
 
 const strings = { type: 'array', items: { type: 'string' } } as const;
@@ -123,7 +143,7 @@ const summaryJson = {
 } as const;
 
 /** JSON Schema given to Gemini's structured output; `reviewSchema` re-validates the reply. */
-export const responseJsonSchema = (items: readonly ScreenItem[] = []) => ({
+export const responseJsonSchema = (items: readonly ScreenItem[] = [], withFollowUp = false) => ({
   type: 'object',
   properties: {
     answers: {
@@ -195,21 +215,45 @@ export const responseJsonSchema = (items: readonly ScreenItem[] = []) => ({
       },
       required: ['who', 'confirmed', 'turn'],
     },
+    // Only asked for on a call that was told to put a follow-up question, so no other call's output changes.
+    ...(withFollowUp
+      ? {
+          followUp: {
+            type: 'object',
+            properties: {
+              asked: { type: 'boolean' },
+              askedTurn: { type: 'integer' },
+              answerTurn: { type: 'integer', nullable: true },
+              summary: { type: 'string' },
+            },
+            required: ['asked', 'askedTurn', 'answerTurn', 'summary'],
+          },
+        }
+      : {}),
   },
-  required: ['emergencies', 'intake', 'staffSummary', 'familySummary', 'memory', 'topicCoherence', 'temporaryCondition', 'noisy', 'tags', 'headline', 'answers'],
+  required: [
+    'emergencies', 'intake', 'staffSummary', 'familySummary', 'memory', 'topicCoherence', 'temporaryCondition', 'noisy', 'tags', 'headline', 'answers',
+    ...(withFollowUp ? ['followUp'] : []),
+  ],
 });
 
 const TAG_LIST = WELLBEING_TAGS.map((t) => `- ${t.id}: ${t.label.en}${'hint' in t ? ` (${t.hint})` : ''}`);
 
-const STAFF_LANGUAGE: Record<Locale, string> = { ja: 'Japanese', en: 'English' };
+const LANGUAGE_NAME: Record<Locale, string> = { ja: 'Japanese', en: 'English' };
 
 /** DET-01/02, QUE-02, FAM-03, SPK-01/04, CNV-07. */
-export function reviewInstruction(staffLocale: Locale, items: readonly ScreenItem[] = []): string {
+export function reviewInstruction(
+  staffLocale: Locale,
+  items: readonly ScreenItem[] = [],
+  followUp?: { question: string },
+  language: Locale = 'en',
+): string {
+  const spoken = LANGUAGE_NAME[language];
   const asked = items.flatMap((i) => [
     `- ${i.id}: "${i.text}" Its answers: ${i.options.map((o) => o.label).join(' / ')}.`,
   ]);
   return [
-    'You review the transcript of a daily check-in phone call between Hachi (an AI assistant) and an older adult who lives in Japan and speaks English.',
+    `You review the transcript of a daily check-in phone call between Hachi (an AI assistant) and an older adult who lives in Japan and speaks ${spoken}.`,
     'Answer only with JSON that matches the schema. Use only what is said in the transcript; never guess or add facts. Turn numbers refer to the [n] labels.',
     '',
     'emergencies: possible acute medical problems the resident has NOW, e.g. chest pain or pressure, trouble breathing or choking, being unable to move or get up, face drooping, slurred speech or sudden weakness, sudden loss of balance, sudden loss of sight or double vision, the worst headache they have ever had, fainting, heavy bleeding, feeling they are dying, or asking for help.',
@@ -218,8 +262,8 @@ export function reviewInstruction(staffLocale: Locale, items: readonly ScreenIte
     '- If unsure whether it is current, include it with a lower confidence. Quote the resident\'s words verbatim and give the turn number of that resident turn.',
     'intake: whether the resident has eaten enough. "poor" if they say they have not eaten, barely ate, skipped meals, or have no appetite, today or yesterday; "normal" if they describe eating as usual; "unknown" if it was not discussed. reportedPoorDays: the number of days they said they have not eaten well (0 if not stated). evidenceTurns: resident turns about meals or drinks.',
     'intake.fluids: whether they have been drinking enough, judged separately from food. "poor" if they say they have drunk little or nothing, or are not thirsty; "normal" if they mention drinks as usual, such as tea with a meal; "unknown" if drinks did not come up. A meal alone does not make it "normal".',
-    `staffSummary: for care staff, in ${STAFF_LANGUAGE[staffLocale]}. health = how they feel, meals = what and how much they ate, topics = short phrases. Write that it was not discussed if it was not. Do not diagnose.`,
-    'familySummary: for family, in plain, warm English. Short, everyday words, no medical terms, no direct quotes, nothing about how they speak. Write that it was not discussed if it was not.',
+    `staffSummary: for care staff, in ${LANGUAGE_NAME[staffLocale]}. health = how they feel, meals = what and how much they ate, topics = short phrases. Write that it was not discussed if it was not. Do not diagnose.`,
+    `familySummary: for family, in plain, warm ${spoken}. Short, everyday words, no medical terms, no direct quotes, nothing about how they speak. Write that it was not discussed if it was not.`,
     'memory: short phrases the resident mentioned that Hachi can ask about next time: topics and events, plans with their timing, and things they like (family, hobbies, pets).',
     'topicCoherence: 0 to 1, how well the resident\'s answers stay on topic and connect to each other (1 = fully coherent). Judge only the resident.',
     'temporaryCondition: true if the resident mentions something temporary that affects their speech today, such as a cold, sore throat, dentures, or being very tired.',
@@ -233,7 +277,12 @@ export function reviewInstruction(staffLocale: Locale, items: readonly ScreenIte
         ].join('\n')
       : 'answers: an empty list, because this call had no set questions.',
     'contactRequest: only if the resident said yes to Hachi\'s offer to tell someone they would like a phone call. who = the person as the resident described them, in their own words ("my daughter Mary", "my neighbour"). turn = the resident turn where they asked. confirmed = true only if Hachi read a phone number back to them digit by digit and they agreed it was right; false if they named someone without a number, or did not confirm one. Leave contactRequest out entirely if they declined, if Hachi never offered, or if they only talked about someone.',
-    'headline: one short sentence for family in plain, warm English about what the resident said or did, using their name: what they ate, how they slept, where they went, who they saw, what they are planning. Mention a concern gently if there is one. Do not describe their mood or spirits (cheerful, in good spirits, content, calm, low, worried) unless they said it about themselves in so many words and you gave a mood tag with basis "said". No medical or diagnosis words, no quotes, nothing about how they speak, no details about money or medicines.',
+    ...(followUp
+      ? [
+          `followUp: Hachi was asked to put this one question to the resident, word for word: "${followUp.question}". asked = true only if Hachi actually said it (or very nearly) in this call; askedTurn = the Hachi turn where it said it (use 0 if asked is false). answerTurn = the resident turn, after that one, in which they answered it, or null if they did not answer, changed the subject, or said they did not want to say. summary = what they answered in one short plain sentence, using only their own words and nothing else you know; an empty string if answerTurn is null. Do not infer an answer from anything said before the question, and do not judge or diagnose.`,
+        ]
+      : []),
+    `headline: one short sentence for family in plain, warm ${spoken} about what the resident said or did, using their name: what they ate, how they slept, where they went, who they saw, what they are planning. Mention a concern gently if there is one. Do not describe their mood or spirits (cheerful, in good spirits, content, calm, low, worried) unless they said it about themselves in so many words and you gave a mood tag with basis "said". No medical or diagnosis words, no quotes, nothing about how they speak, no details about money or medicines.`,
   ].join('\n');
 }
 
@@ -249,6 +298,12 @@ function isRetryableStatus(status: number | undefined): boolean {
   return status === undefined || status === 429 || status >= 500;
 }
 
+/**
+ * Below Cloud Run's 180 s request timeout (`deploy-analyzer.sh`). A request still waiting then is
+ * killed with the lease held, and every retry is answered "busy" until the lease runs out.
+ */
+export const GEMINI_REQUEST_TIMEOUT_MS = 120_000;
+
 /** Gemini on Gemini Enterprise Agent Platform (Vertex AI) with structured JSON output. */
 export class GeminiReviewer implements CallReviewer {
   constructor(
@@ -263,10 +318,11 @@ export class GeminiReviewer implements CallReviewer {
         model: this.model,
         contents: formatTranscript(input.preferredName, input.transcript),
         config: {
-          systemInstruction: reviewInstruction(input.staffLocale, input.items),
+          systemInstruction: reviewInstruction(input.staffLocale, input.items, input.followUp, input.language),
           responseMimeType: 'application/json',
-          responseJsonSchema: responseJsonSchema(input.items),
+          responseJsonSchema: responseJsonSchema(input.items, Boolean(input.followUp)),
           temperature: 0.2,
+          abortSignal: AbortSignal.timeout(GEMINI_REQUEST_TIMEOUT_MS),
         },
       });
       raw = res.text;

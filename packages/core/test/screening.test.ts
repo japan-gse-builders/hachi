@@ -79,6 +79,11 @@ describe('screening item vocabulary', () => {
 });
 
 describe('itemsForCall', () => {
+  it('asks a Japanese call none of the English items', () => {
+    expect(itemsForCall(START, START, 'ja')).toEqual([]);
+    expect(itemsForCall(START, START, 'en')).toEqual(itemsForCall(START, START));
+  });
+
   it('hands out two items a call and gets through every item in one cycle', () => {
     const seen: string[] = [];
     for (let d = 0; d < CYCLE_DAYS; d += 1) {

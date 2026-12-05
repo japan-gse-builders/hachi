@@ -9,7 +9,7 @@ export interface AnalyzerConfig {
   gemini: { location: string; model: string };
   /** Staff/family web app origin for links in notifications. */
   appBaseUrl: string;
-  /** Language of the staff summary. Family summaries and detection texts are always English. */
+  /** Language of the staff summary. Family summaries follow the language of the resident's calls. */
   staffLocale: Locale;
   /** Notification worker origin; without it the worker's sweep sends the notifications. */
   notifierBaseUrl?: string;

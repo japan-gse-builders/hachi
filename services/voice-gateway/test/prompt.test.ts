@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { screenItem } from '@hachi/core';
 import type { CallMemory, CallRecord } from '@hachi/store';
-import { buildSystemInstruction, EMERGENCY_TOOL_GUIDANCE, emergencyCue, END_QUESTION, END_REFUSED_GUIDANCE, openingCue, priorContext, resumeCue, silenceCue, wrapUpCue } from '../src/prompt.js';
-import { residentWantsToEnd } from '@hachi/core';
+import { buildSystemInstruction, EMERGENCY_TOOL_GUIDANCE, emergencyCue, emergencyToolGuidance, END_QUESTION, END_REFUSED_GUIDANCE, endRefusedGuidance, FAREWELL_GUIDANCE, farewellGuidance, openingCue, priorContext, resumeCue, silenceCue, wrapUpCue } from '../src/prompt.js';
+import { END_QUESTION_JA, isSpokenFarewell, residentWantsToEnd } from '@hachi/core';
 
 describe('buildSystemInstruction', () => {
   const prompt = buildSystemInstruction('Maggie');
@@ -167,5 +167,54 @@ describe('cues', () => {
     expect(emergencyCue('Maggie')).toMatch(/one one nine/);
     expect(EMERGENCY_TOOL_GUIDANCE).toMatch(/one one nine/);
     expect(EMERGENCY_TOOL_GUIDANCE).toMatch(/family and care staff/);
+  });
+});
+
+describe('F03: the follow-up question the care team approved', () => {
+  const QUESTION = 'Did you sleep well last night?';
+
+  it('is put once, word for word, without saying who asked or why', () => {
+    const prompt = buildSystemInstruction('Maggie', [], undefined, [], { followUp: QUESTION });
+    expect(prompt).toContain(`in exactly these words, and then listen: "${QUESTION}"`);
+    expect(prompt).toMatch(/Do not reword it, do not say who asked it or why/);
+    expect(prompt).toMatch(/do not ask it again/);
+    expect(prompt).toMatch(/already asked it/);
+  });
+
+  it('is not in the prompt of a call that was not handed one', () => {
+    expect(buildSystemInstruction('Maggie')).not.toContain('care team asked you to put today');
+    expect(buildSystemInstruction('Maggie', [], undefined, [], { unscheduled: true })).not.toContain('care team asked you to put today');
+  });
+
+  it('comes with the set questions rather than instead of them', () => {
+    const prompt = buildSystemInstruction('Maggie', [], undefined, [screenItem('uls3.left_out')], { followUp: QUESTION });
+    expect(prompt).toContain("Today's set questions.");
+    expect(prompt).toContain(QUESTION);
+  });
+});
+
+describe('Japanese calls', () => {
+  const prompt = buildSystemInstruction('はなこ', [], undefined, [], { language: 'ja' });
+
+  it('speaks polite Japanese and asks the Japanese end question word for word', () => {
+    expect(prompt).toMatch(/Japanese/);
+    expect(prompt).toContain('です/ます');
+    expect(prompt).toContain(`ask exactly: "${END_QUESTION_JA}"`);
+    expect(prompt).not.toContain(END_QUESTION);
+    expect(residentWantsToEnd('はい', END_QUESTION_JA, 'ja')).toBe(true);
+  });
+
+  it('points to 119 and a farewell the gateway recognises in Japanese', () => {
+    expect(emergencyCue('はなこ', 'ja')).toContain('いちいちきゅう');
+    expect(emergencyToolGuidance('ja')).toContain('いちいちきゅう');
+    expect(endRefusedGuidance('ja')).toContain(END_QUESTION_JA);
+    expect(farewellGuidance('ja')).toContain('さようなら');
+    expect(isSpokenFarewell('ありがとうございました。さようなら。', 'ja')).toBe(true);
+  });
+
+  it('keeps English calls as they were', () => {
+    expect(emergencyCue('Maggie')).toBe(emergencyCue('Maggie', 'en'));
+    expect(EMERGENCY_TOOL_GUIDANCE).toContain('one one nine');
+    expect(FAREWELL_GUIDANCE).toContain("'Goodbye'");
   });
 });

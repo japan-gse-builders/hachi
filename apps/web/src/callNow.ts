@@ -39,6 +39,13 @@ export function callProgressLine(p: CallProgress, name: string): string {
     case 'scheduled':
       return t(`Ringing ${name}…`, `${name} さんを呼び出し中…`);
     case 'in_progress':
+      // The conversation has ended as an emergency and the resident is on hold for the bridge.
+      if (p.endedBy === 'emergency') {
+        return t(
+          `${name} may need help now. Hachi is phoning care staff and family to join the call.`,
+          `${name} さんに今すぐ助けが必要かもしれません。Hachi が介護スタッフとご家族に電話して、通話に加わってもらっています。`,
+        );
+      }
       return t(`Hachi is on the call with ${name}.`, `Hachi が ${name} さんと通話中です。`);
     case 'no_answer':
       return t(`${name} did not answer.`, `${name} さんは電話に出ませんでした。`);
@@ -47,7 +54,13 @@ export function callProgressLine(p: CallProgress, name: string): string {
       return reason ? t(...reason) : t('The call could not be made.', '電話をかけられませんでした。');
     }
     case 'completed':
-      if (p.endedBy === 'emergency') return t(`${name} was put through to family and staff as an emergency.`, `緊急として ${name} さんをご家族とスタッフにつなぎました。`);
+      // Nothing records whether anyone pressed 1, so this must not say that someone joined.
+      if (p.endedBy === 'emergency') {
+        return t(
+          'Hachi treated this call as an emergency and phoned care staff and family. Open the case to see who was alerted.',
+          'Hachi はこの電話を緊急として扱い、介護スタッフとご家族に電話しました。誰に知らせたかはケースを開いて確認してください。',
+        );
+      }
       if (p.endedBy === 'gateway_error') return t('The call dropped because of a technical problem on our side.', 'こちら側の技術的な問題で通話が切れました。');
       if (p.endedBy === 'silent_after_greeting' || p.endedBy === 'stopped_responding') return t(`The call connected, but ${name} did not speak with Hachi.`, `電話はつながりましたが、${name} さんは Hachi と話しませんでした。`);
       return t(

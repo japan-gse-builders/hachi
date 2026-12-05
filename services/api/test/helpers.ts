@@ -217,7 +217,7 @@ export function fakeAuthAdmin(): FakeAuthAdmin {
   };
 }
 
-export function setup(opts: { spend?: SpendSettings; gateway?: AppDeps['gateway']; calls?: AppDeps['calls']; recordings?: AppDeps['recordings']; now?: () => Date } = {}) {
+export function setup(opts: { spend?: SpendSettings; gateway?: AppDeps['gateway']; calls?: AppDeps['calls']; recordings?: AppDeps['recordings']; followUps?: AppDeps['followUps']; now?: () => Date } = {}) {
   const store = new MemoryStore();
   seedAccounts(store);
   const authAdmin = fakeAuthAdmin();

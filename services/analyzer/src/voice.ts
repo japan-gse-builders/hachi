@@ -10,7 +10,7 @@ import {
   type VoiceMeasures,
 } from '@hachi/core';
 import { z } from 'zod';
-import { ReviewError } from './model.js';
+import { GEMINI_REQUEST_TIMEOUT_MS, ReviewError } from './model.js';
 
 /** Reads a call recording from `gs://bucket/path`. */
 export interface RecordingSource {
@@ -79,7 +79,7 @@ export const LISTENING_JSON_SCHEMA = {
 
 export const LISTENING_INSTRUCTION = [
   'You hear one side of a phone call: an older adult talking with an AI assistant. Only this person is audible.',
-  'verbatim: transcribe exactly what they say. Keep every filler (um, uh, er), repeated word, cut-off word and restart. Do not tidy or complete sentences. Leave silence out.',
+  'verbatim: transcribe exactly what they say, in the language they speak (English or Japanese). Keep every filler (um, uh, er; in Japanese えーと, あのー, うーん), repeated word, cut-off word and restart. Do not tidy or complete sentences. Leave silence out.',
   'disfluencies: each filler, immediate repetition ("the the"), false start or cut-off word ("vi- visiting"), and self-correction ("Tuesday, no, Wednesday"). quote = the few words around it as spoken; atSec = seconds from the start of the audio.',
   'audioQuality: 0 to 1, how clearly the speech can be heard on this line (1 = clear). Judge the line and background noise, not the way they speak.',
   'Answer only with JSON that matches the schema.',
@@ -103,6 +103,7 @@ export class GeminiListener implements SpeechListener {
           responseMimeType: 'application/json',
           responseJsonSchema: LISTENING_JSON_SCHEMA,
           temperature: 0,
+          abortSignal: AbortSignal.timeout(GEMINI_REQUEST_TIMEOUT_MS),
         },
       });
       raw = res.text;
@@ -158,14 +159,12 @@ export async function measureRecording(
   }
   const heard = await listener.listen(monoWav(audio.channels[0]!, audio.sampleRate), onUsage);
   const words = tokenize(heard.verbatim).length;
-  const repairs: SpeechExample[] = heard.disfluencies
-    .filter((d) => d.kind !== 'filler')
-    .slice(0, MAX_EXAMPLES - slow.length)
-    .map((d) => ({ kind: d.kind, quote: d.quote, startMs: Math.round(d.atSec * 1000) }));
+  const repairs = heard.disfluencies.map((d) => ({ kind: d.kind, quote: d.quote, startMs: Math.round(d.atSec * 1000) }));
   return {
     responseLatencyMs: timing.responseLatencyMs,
     repairRate: words ? (heard.disfluencies.length / words) * 100 : null,
-    examples: [...slow, ...repairs],
+    examples: [...slow, ...repairs.filter((d) => d.kind !== 'filler').slice(0, MAX_EXAMPLES - slow.length)],
+    repairs,
     audioQuality: heard.audioQuality,
   };
 }

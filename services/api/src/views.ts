@@ -10,9 +10,14 @@ import {
   type SpendLedger,
   type SpendPolicy,
   combineStates,
+  changedCalls,
+  compareSpeech,
   describeAnalysisGaps,
+  describeFeatureChange,
   domainStatus,
+  latestSpeechChange,
   effectiveUrgency,
+  FOLLOW_UP_TOPICS,
   hasCallConsent,
   KIHON_DOMAIN_LABELS,
   LIFE_DOMAINS,
@@ -41,6 +46,7 @@ import {
   type AnalysisGap,
   type CallMediaRetention,
   type CheckInAttempt,
+  type ComparisonGap,
   type DomainState,
   type LifeDomain,
   type Locale,
@@ -51,6 +57,8 @@ import {
   type WellbeingTagId,
 } from '@hachi/core';
 import { callMediaState, lonelinessFor, type CallRecord, type CallWellbeing, type CaseEvent, type Resident, type StoredCase } from '@hachi/store';
+
+import { followUpAvailability, followUpView } from './followUps.js';
 
 function prioritizeStored(c: StoredCase, residentCases: StoredCase[], r: Resident, now: Date, locale: Locale): PrioritizedCase {
   const p = prioritize(c, residentCases, r.vulnerability, now, locale);
@@ -390,6 +398,7 @@ export function buildCaseDetail(
   locale: Locale,
   retention: CallMediaRetention | undefined,
   evidenceCalls: Map<string, CallRecord>,
+  features: { followUps?: boolean } = {},
 ) {
   const open = residentCases.filter((x) => x.status !== 'closed');
   const p = prioritizeStored(c, open.some((x) => x.id === c.id) ? open : [...open, c], r, now, locale);
@@ -485,7 +494,12 @@ export function buildCaseDetail(
       }))
       .reverse(),
     speechBaseline: speechBaselineView(calls, r.serviceStartedAt),
+    speechComparison: speechComparisonView(c, r, calls, retention, now, locale),
     screening: screeningView(r, calls, now),
+    // F03, staff only: the questions asked for on this case, newest first, and whether another can be.
+    followUps: [...(c.followUps ?? [])].reverse().map((f) => followUpView(f, evidenceCalls, locale, now, retention)),
+    followUpOptions: FOLLOW_UP_TOPICS.map((t) => ({ id: t.id, label: t.label[locale] })),
+    followUpState: followUpAvailability(c, features.followUps === true),
     events,
     // The update form offers every state and level, so their names come from here too rather than
     // being written a second time in the app, where they would drift and stay English.
@@ -538,6 +552,70 @@ function staffWellbeing(w: CallWellbeing, transcript: Turn[], locale: Locale) {
       confidence: t.confidence,
       quote: transcript[t.turn]?.text.slice(0, 300) ?? null,
     })),
+  };
+}
+
+/** Staff only (F02): what each comparison gap means for the reader, in the words the case page uses. */
+const COMPARISON_GAP_TEXT: Record<Locale, Record<ComparisonGap | 'no_change_recorded', string>> = {
+  en: {
+    no_change_recorded: 'This detection does not record which call the change was measured in, so there is nothing to compare.',
+    recent_not_found: 'The calls behind this change are older than the calls the case page loads, so there is nothing to compare.',
+    recent_expired: 'The retention period for the recent calls behind this change has ended, so there is nothing to compare.',
+    no_recent_answers: 'No answer to a set question in the recent calls could be found in their recordings, so there is nothing to compare.',
+    no_usual_calls: 'There are no earlier calls to compare with.',
+    usual_expired: 'The retention period for the earlier calls has ended, so there is nothing to compare with.',
+    no_usual_answers: 'The earlier calls have no recorded answer to a set question, so there is nothing to compare with yet.',
+    no_shared_question: 'The earlier calls answered different set questions from the recent calls, so there is nothing to compare yet.',
+  },
+  ja: {
+    no_change_recorded: 'この検知には、変化を測った通話の記録がないため、比較できません。',
+    recent_not_found: '変化を測った通話が、ケース画面で読み込む通話より古いため、比較できません。',
+    recent_expired: '変化を測った最近の通話は保存期限が終了しているため、比較できません。',
+    no_recent_answers: '最近の通話では、録音から定型の質問への回答を見つけられなかったため、比較できません。',
+    no_usual_calls: '比較できる以前の通話がありません。',
+    usual_expired: '以前の通話は保存期限が終了しているため、比較できません。',
+    no_usual_answers: '以前の通話に、定型の質問への回答の録音がないため、まだ比較できません。',
+    no_shared_question: '以前の通話と最近の通話では、答えた定型の質問が一致していないため、まだ比較できません。',
+  },
+};
+
+/**
+ * F02, staff only: the features that moved, and earlier and recent answers to the same set
+ * questions. Each answer is played through the recording endpoint, which checks retention again.
+ * Null for cases that are not R3; an R3 case always gets one, saying why when nothing can be compared.
+ */
+function speechComparisonView(c: StoredCase, r: Resident, calls: CallRecord[], retention: CallMediaRetention | undefined, now: Date, locale: Locale) {
+  if (c.rule !== 'R3') return null;
+  const change = latestSpeechChange(c.detections);
+  const baseline = buildBaseline(calls.flatMap((x) => (x.speech ? [x.speech] : [])), r.serviceStartedAt);
+  const cmp = change
+    ? compareSpeech(
+        change,
+        calls.map((x) => {
+          const expired = callMediaState(x, retention, now).expired;
+          return { callId: x.id, at: x.startedAt, hasRecording: Boolean(x.audioUri), expired, clips: expired ? [] : (x.analysis?.clips ?? []) };
+        }),
+        baseline ? { from: baseline.from, to: baseline.to } : null,
+        changedCalls(c.detections),
+      )
+    : null;
+  const gap = change ? cmp!.gap : 'no_change_recorded';
+  return {
+    callId: cmp?.callId ?? null,
+    at: cmp?.at ?? c.detections.at(-1)?.detectedAt ?? null,
+    changes: (cmp?.changes ?? []).map((ch) => ({
+      feature: ch.feature,
+      label: describeFeatureChange(ch, locale),
+      baselineMean: ch.baselineMean,
+      recentMean: ch.recentMean,
+    })),
+    averagedOver: cmp?.averagedOver ?? null,
+    recentCalls: cmp?.recentCalls ?? 0,
+    recentRecordings: cmp?.recentRecordings ?? 0,
+    usualCalls: cmp?.usualCalls ?? 0,
+    usualRecordings: cmp?.usualRecordings ?? 0,
+    questions: cmp?.questions ?? [],
+    message: gap ? COMPARISON_GAP_TEXT[locale][gap] : null,
   };
 }
 

@@ -92,6 +92,17 @@ describe('familyHeadline', () => {
     }
   });
 
+  it('holds Japanese headlines to the same rules', () => {
+    expect(familyHeadline('はなこさんは近所を散歩して、お昼をしっかり食べました。', walked)).toBe('はなこさんは近所を散歩して、お昼をしっかり食べました。');
+    for (const s of ['はなこさんは楽しそうに話していました。', 'はなこさんは少し寂しいようです。', 'はなこさんはご機嫌でした。']) {
+      expect(familyHeadline(s, walked)).toBeUndefined();
+    }
+    expect(familyHeadline('はなこさんは楽しそうに散歩の話をしていました。', cheerful)).toBeDefined();
+    for (const s of ['はなこさんは認知症の心配があります。', 'はなこさんはろれつが回りにくいようでした。', 'はなこさんは薬を飲み忘れたそうです。']) {
+      expect(familyHeadline(s, [])).toBeUndefined();
+    }
+  });
+
   it('drops empty, long or quoting sentences', () => {
     expect(familyHeadline('   ', [])).toBeUndefined();
     expect(familyHeadline('a'.repeat(HEADLINE_MAX_CHARS + 1), [])).toBeUndefined();

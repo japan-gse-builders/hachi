@@ -49,6 +49,10 @@ const EVENT_TYPE: Record<string, [string, string]> = {
   rank_changed: ['Rank adjusted', '順位を調整'],
   status_changed: ['Status changed', '状態を変更'],
   closed: ['Closed', '完了'],
+  follow_up_approved: ['Follow-up question approved', '確認の質問を承認'],
+  follow_up_discarded: ['Follow-up question discarded', '確認の質問を破棄'],
+  follow_up_answered: ['Follow-up answered', '確認の質問に回答あり'],
+  follow_up_unconfirmed: ['Follow-up not confirmed (未確認)', '確認の質問は未確認'],
 };
 
 export function eventLabel(type: string): string {

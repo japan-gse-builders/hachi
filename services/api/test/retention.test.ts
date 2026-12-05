@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream';
+import { parseWav, wavWith } from '@hachi/core';
 import { describe, expect, it, vi } from 'vitest';
 import { call, makeResident, NOW, said, setup, storedCase, wellbeing } from './helpers.js';
 
@@ -57,6 +58,29 @@ describe('staff call media retention', () => {
     const changed = await app.inject({ method: 'PATCH', url: '/api/cases/case-1', ...as('staff'), payload: { status: 'in_progress' } });
     expect(changed.statusCode).toBe(200);
     expect(changed.body).not.toContain('I only had a biscuit');
+  });
+
+  it('sends one part of a recording on its own, and checks retention for it too (F02)', async () => {
+    const samples = Int16Array.from({ length: 16_000 }, (_, i) => i % 3000);
+    const layout = { channels: 2, sampleRate: 8000, dataOffset: 44, dataBytes: samples.length * 2 };
+    const wav = wavWith(layout, Buffer.from(samples.buffer));
+    // Delivered in small pieces, so reading can stop once the part has arrived.
+    const pieces = Array.from({ length: Math.ceil(wav.length / 1000) }, (_, i) => wav.subarray(i * 1000, (i + 1) * 1000));
+    let delivered = 0;
+    const open = vi.fn(async () => Readable.from((function* () { for (const p of pieces) { delivered++; yield p; } })()));
+    const { app, as, clock } = await seeded({ open });
+    const get = (query: string) => app.inject({ method: 'GET', url: `${callPath}/recording${query}`, ...as('staff') });
+
+    const part = await get('?startMs=250&endMs=500');
+    expect(part.statusCode).toBe(200);
+    expect(part.headers['content-type']).toContain('audio/wav');
+    const heard = parseWav(part.rawPayload);
+    expect([...heard.channels[0]!]).toEqual([...samples.filter((_, i) => i % 2 === 0).slice(2000, 4000)]);
+    expect(delivered).toBeLessThan(pieces.length);
+
+    for (const query of ['?startMs=250', '?startMs=500&endMs=250', `?startMs=0&endMs=${60_001}`]) expect((await get(query)).statusCode).toBe(400);
+    clock.now = NOW;
+    expect((await get('?startMs=250&endMs=500')).json().reason).toBe('media_expired');
   });
 
   it('checks expiry again if the storage read takes the request past the deadline', async () => {

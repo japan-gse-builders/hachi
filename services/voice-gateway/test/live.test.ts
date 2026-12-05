@@ -53,6 +53,20 @@ describe('GeminiLiveConnector', () => {
       expect(params().config.realtimeInputConfig).toEqual({ automaticActivityDetection: detection });
     }
   });
+  it('gives up on a handshake that hangs, and closes the session if it turns up later without reporting it', async () => {
+    const session = { sendRealtimeInput: vi.fn(), sendToolResponse: vi.fn(), close: vi.fn() };
+    let open!: (s: typeof session) => void;
+    let callbacks: any;
+    const ai = { live: { connect: vi.fn((p: any) => { callbacks = p.callbacks; return new Promise((r) => (open = r)); }) } } as any;
+    const h = handlers();
+    await expect(new GeminiLiveConnector(ai, 'm', 'v', undefined, 20).connect({ systemInstruction: '' }, h)).rejects.toThrow(/timed out/);
+    callbacks.onerror({ message: 'late' });
+    open(session);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(session.close).toHaveBeenCalled();
+    expect(h.closed).not.toHaveBeenCalled();
+  });
+
   it('connects with audio output, transcription, the voice and the tools', async () => {
     const { ai, params } = fakeAi();
     await new GeminiLiveConnector(ai, 'gemini-3.8-live', 'Aoede').connect({ systemInstruction: 'be kind' }, handlers());

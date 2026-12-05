@@ -82,6 +82,8 @@ export interface LiveSetup {
   systemInstruction: string;
   /** From a previous session of the same call; the server restores the conversation from it. */
   resumeHandle?: string;
+  /** BCP-47. Without it the voice is conditioned on en-US, which an instruction to speak Japanese does not undo. */
+  languageCode?: string;
 }
 
 /**
@@ -138,16 +140,23 @@ export class GeminiLiveConnector implements LiveConnector {
     private readonly model: string,
     private readonly voice: string,
     private readonly activityDetection?: AutomaticActivityDetection,
+    /** A handshake still open after this counts as a failed attempt, rather than silence on the line. */
+    private readonly connectTimeoutMs = 10_000,
   ) {}
 
   async connect(setup: LiveSetup, handlers: LiveHandlers): Promise<LiveSession> {
     let closedByUs = false;
-    const session: Session = await this.ai.live.connect({
+    let timedOut = false;
+    let timer: NodeJS.Timeout | undefined;
+    const connecting = this.ai.live.connect({
       model: this.model,
       config: {
         responseModalities: [Modality.AUDIO],
         systemInstruction: setup.systemInstruction,
-        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: this.voice } } },
+        speechConfig: {
+          voiceConfig: { prebuiltVoiceConfig: { voiceName: this.voice } },
+          ...(setup.languageCode ? { languageCode: setup.languageCode } : {}),
+        },
         inputAudioTranscription: {},
         outputAudioTranscription: {},
         tools: [{ functionDeclarations: TOOLS }],
@@ -167,6 +176,22 @@ export class GeminiLiveConnector implements LiveConnector {
         },
       },
     });
+    // The handlers are shared with the next attempt, so a late session must not report anything.
+    connecting.then((late) => timedOut && late.close(), () => undefined);
+    let session: Session;
+    try {
+      session = await Promise.race([
+        connecting,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            timedOut = closedByUs = true;
+            reject(new Error(`Gemini Live connect timed out after ${this.connectTimeoutMs} ms`));
+          }, this.connectTimeoutMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
     return {
       sendAudio: (pcm) => session.sendRealtimeInput({ audio: { data: pcmToBytes(pcm).toString('base64'), mimeType: 'audio/pcm;rate=16000' } }),
       sendText: (text) => session.sendRealtimeInput({ text }),

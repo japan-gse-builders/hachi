@@ -84,7 +84,7 @@ export class MemoryStore implements Store, AccountStore {
 
   async listCalls(residentId: string, opts: ListCallsOptions = {}): Promise<CallRecord[]> {
     const list = [...this.calls.values()]
-      .filter((c) => c.residentId === residentId && (!opts.since || c.startedAt >= opts.since))
+      .filter((c) => c.residentId === residentId && (!opts.since || c.startedAt >= opts.since) && (!opts.until || c.startedAt < opts.until))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
     return (opts.limit ? list.slice(0, opts.limit) : list).map(clone);
   }

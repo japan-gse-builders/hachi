@@ -3,6 +3,7 @@ import {
   emergencyCue,
   END_QUESTION,
   END_REFUSED_GUIDANCE,
+  EMERGENCY_ALREADY_GUIDANCE,
   EMERGENCY_TOOL_GUIDANCE,
   FAREWELL_GUIDANCE,
   openingCue,
@@ -14,6 +15,7 @@ import {
 } from '../src/prompt.js';
 import { callDoc, IDS, markMessage, mediaMessage, setup, startMessage, tick, wait } from './fixtures.js';
 import { NoResponseService } from '../src/noResponse.js';
+import { END_QUESTION_JA } from '@hachi/core';
 
 const loud24k = (n = 480) => new Int16Array(n).fill(6000);
 
@@ -405,16 +407,19 @@ describe('CallSession: transcript and ending', () => {
     });
 
     it('does not hang up for a goodbye that was due when an emergency began', async () => {
-      const ctx = await started();
+      const ctx = await started({ timing: { emergencyFallbackMs: 5000, emergencyAnswerMs: 10 } });
       ctx.gemini.h.inputTranscript('I have to go now.');
       endCall(ctx);
       ctx.gemini.h.toolCalls([{ id: 'e1', name: 'report_emergency', args: { quote: 'my chest hurts', symptom: 'chest pain' } }]);
-      ctx.gemini.h.outputTranscript('I am contacting your family now. Goodbye for now.');
-      ctx.gemini.h.turnComplete();
+      ctx.gemini.h.outputTranscript('I am contacting your family now. When did it start?');
+      await playedTurn(ctx);
       await vi.waitFor(() => expect(ctx.emergency.raised).toHaveLength(1));
-      await tick();
+      await vi.waitFor(() => expect(endMarks(ctx)).toHaveLength(1));
+      await wait(30);
       // One ending only, the emergency's: the goodbye turn did not ask to hang up as well.
       expect(endMarks(ctx)).toHaveLength(1);
+      await ctx.session.onMessage(markMessage(endMarks(ctx)[0]!.mark.name));
+      expect((await ctx.store.getCall(IDS.residentId, IDS.callId))!.conversation?.endedBy).toBe('emergency');
     });
 
     it.each(['wrong_person', 'voicemail'])('does not ask for consent when the reason is %s', async (reason) => {
@@ -456,6 +461,23 @@ describe('CallSession: transcript and ending', () => {
     const call = (await ctx.store.getCall(IDS.residentId, IDS.callId))!;
     expect(call.conversation?.endedBy).toBe('resident');
     expect(ctx.recordings.saved).toHaveLength(1);
+  });
+
+  it('does not open Gemini for a resident who hung up while the stream was starting', async () => {
+    const ctx = await setup();
+    let release!: () => void;
+    const listCalls = ctx.store.listCalls.bind(ctx.store);
+    vi.spyOn(ctx.store, 'listCalls').mockImplementation(async (...args) => {
+      await new Promise<void>((r) => (release = r));
+      return listCalls(...args);
+    });
+    const starting = ctx.session.onMessage(startMessage());
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    await ctx.session.onSocketClosed();
+    release();
+    await starting;
+    expect(ctx.live.sessions).toHaveLength(0);
+    expect(ctx.session.currentState).toBe('done');
   });
 
   it('closes quietly when the socket drops before start', async () => {
@@ -573,10 +595,140 @@ describe('CallSession: emergencies', () => {
 
     // The AI should not be able to hang up on its own now.
     ctx.gemini.h.toolCalls([{ id: 'f', name: 'end_call', args: {} }]);
-    await vi.waitFor(async () => expect(await endMark(ctx)).toMatch(/^end/));
-    await ctx.session.onMessage(markMessage(await endMark(ctx)));
+    expect(ctx.gemini.tools.at(-1)!.response.message).toMatch(/already ending/);
+    await vi.waitFor(() => expect(ctx.session.currentState).toBe('done'), { timeout: 1000 });
     const call = (await ctx.store.getCall(IDS.residentId, IDS.callId))!;
     expect(call.conversation?.endedBy).toBe('emergency');
+  });
+
+  describe('handing over to the bridge', () => {
+    const marks = (ctx: Awaited<ReturnType<typeof started>>) => ctx.socket.ofType('mark').map((m) => m.mark.name as string);
+    const slow = { timing: { emergencyFallbackMs: 5000, emergencyAnswerMs: 5000 } };
+
+    it('waits for the reassurance, the answer to "when did it start" and the reply before handing over', async () => {
+      const ctx = await started(slow);
+      ctx.gemini.h.outputTranscript('How are you feeling?');
+      ctx.gemini.h.inputTranscript('My chest hurts so much.');
+      await vi.waitFor(() => expect(ctx.emergency.raised).toHaveLength(1));
+      await tick();
+      // Recorded before Hachi has said a word: a mark now would echo at once and cut the reassurance off.
+      expect(marks(ctx).filter((m) => m.startsWith('end'))).toEqual([]);
+
+      ctx.gemini.h.outputTranscript('I am contacting your care staff now. Please call one one nine. When did it start?');
+      await playedTurn(ctx);
+      expect(ctx.session.currentState).toBe('active');
+
+      ctx.gemini.h.inputTranscript('About half an hour ago.');
+      ctx.gemini.h.outputTranscript('Thank you. Help is on the way; please stay on the line.');
+      ctx.gemini.h.audio(loud24k());
+      ctx.gemini.h.turnComplete();
+      expect(ctx.session.currentState).toBe('active');
+      await ctx.session.onMessage(markMessage(marks(ctx).at(-1)!));
+      expect(ctx.session.currentState).toBe('done');
+      const call = (await ctx.store.getCall(IDS.residentId, IDS.callId))!;
+      expect(call.conversation?.endedBy).toBe('emergency');
+      expect(call.transcript!.map((t) => t.text)).toContain('About half an hour ago.');
+    });
+
+    it('hands over when the resident does not answer the question in time', async () => {
+      const ctx = await started({ timing: { emergencyFallbackMs: 5000, emergencyAnswerMs: 20 } });
+      ctx.gemini.h.inputTranscript('My chest hurts so much.');
+      await vi.waitFor(() => expect(ctx.emergency.raised).toHaveLength(1));
+      await playedTurn(ctx);
+      await vi.waitFor(() => expect(marks(ctx).at(-1)).toMatch(/^end/));
+      await ctx.session.onMessage(markMessage(marks(ctx).at(-1)!));
+      expect((await ctx.store.getCall(IDS.residentId, IDS.callId))!.conversation?.endedBy).toBe('emergency');
+    });
+
+    it('hands over at once if the record is written only after Hachi has finished', async () => {
+      const ctx = await started({ timing: { emergencyFallbackMs: 5000, emergencyAnswerMs: 10 } });
+      let release!: () => void;
+      ctx.emergency.gate = new Promise((r) => (release = r));
+      ctx.gemini.h.inputTranscript('My chest hurts so much.');
+      await playedTurn(ctx);
+      await wait(30);
+      expect(marks(ctx).filter((m) => m.startsWith('end'))).toEqual([]);
+      release();
+      await vi.waitFor(() => expect(marks(ctx).at(-1)).toMatch(/^end/));
+    });
+
+    it('still hands over when Hachi never says anything', async () => {
+      const ctx = await started({ timing: { emergencyFallbackMs: 40 } });
+      ctx.gemini.h.inputTranscript('My chest hurts so much.');
+      await vi.waitFor(() => expect(ctx.session.currentState).toBe('done'), { timeout: 1000 });
+      expect((await ctx.store.getCall(IDS.residentId, IDS.callId))!.conversation?.endedBy).toBe('emergency');
+    });
+
+    it('does not let talking over the reassurance end the stream', async () => {
+      const ctx = await started(slow);
+      ctx.gemini.h.inputTranscript('My chest hurts so much.');
+      await vi.waitFor(() => expect(ctx.emergency.raised).toHaveLength(1));
+      ctx.gemini.h.audio(loud24k());
+      ctx.gemini.h.interrupted();
+      // Twilio answers a clear by echoing every pending mark.
+      for (const m of marks(ctx)) await ctx.session.onMessage(markMessage(m));
+      expect(ctx.session.currentState).toBe('active');
+    });
+
+    it('keeps a goodbye that was playing from hanging up before the emergency is recorded', async () => {
+      const ctx = await started(slow);
+      let release!: () => void;
+      ctx.emergency.gate = new Promise((r) => (release = r));
+      ctx.gemini.h.inputTranscript('I have to go now.');
+      ctx.gemini.h.outputTranscript('Goodbye, Maggie!');
+      ctx.gemini.h.toolCalls([{ id: 'f', name: 'end_call', args: { reason: 'completed' } }]);
+      const goodbye = marks(ctx).at(-1)!;
+      ctx.gemini.h.inputTranscript('Oh, wait, my chest hurts so much.');
+      await ctx.session.onMessage(markMessage(goodbye));
+      expect(ctx.session.currentState).toBe('active');
+      release();
+      await vi.waitFor(() => expect(ctx.emergency.raised).toHaveLength(1));
+    });
+
+    it('keeps the ending when Twilio sends stop during the hand-over', async () => {
+      const ctx = await started(slow);
+      ctx.gemini.h.inputTranscript('My chest hurts so much.');
+      await vi.waitFor(() => expect(ctx.emergency.raised).toHaveLength(1));
+      await ctx.session.onMessage(JSON.stringify({ event: 'stop' }));
+      expect((await ctx.store.getCall(IDS.residentId, IDS.callId))!.conversation?.endedBy).toBe('emergency');
+    });
+  });
+
+  it('tells Gemini not to repeat itself when the words and the tool both report it', async () => {
+    const ctx = await started();
+    ctx.gemini.h.toolCalls([{ id: 'e1', name: 'report_emergency', args: { quote: 'my chest', symptom: 'chest pain' } }]);
+    ctx.gemini.h.inputTranscript('My chest hurts so much.');
+    expect(ctx.gemini.texts).not.toContain(emergencyCue('Maggie'));
+
+    const other = await started();
+    other.gemini.h.inputTranscript('My chest hurts so much.');
+    other.gemini.h.toolCalls([{ id: 'e1', name: 'report_emergency', args: { quote: 'my chest', symptom: 'chest pain' } }]);
+    expect(other.gemini.texts.filter((t) => t === emergencyCue('Maggie'))).toHaveLength(1);
+    expect(other.gemini.tools[0]).toMatchObject({ scheduling: 'WHEN_IDLE', response: { message: EMERGENCY_ALREADY_GUIDANCE } });
+  });
+
+  it('points the evidence at the start of the resident’s turn, not where its words arrived', async () => {
+    const ctx = await started();
+    const talk = async (ms: number) => {
+      for (let i = 0; i < ms / 20; i++) await ctx.session.onMessage(mediaMessage());
+    };
+    await talk(1000);
+    ctx.gemini.h.outputTranscript('How are you feeling?');
+    // The resident talks for three seconds; the words only arrive once they have finished.
+    await talk(3000);
+    ctx.gemini.h.inputTranscript('My chest hurts so much.');
+    await vi.waitFor(() => expect(ctx.emergency.raised).toHaveLength(1));
+    expect(ctx.emergency.raised[0]).toMatchObject({ startMs: 1000, endMs: 4000 });
+
+    const other = await started();
+    for (let i = 0; i < 50; i++) await other.session.onMessage(mediaMessage());
+    other.gemini.h.outputTranscript('How are you?');
+    for (let i = 0; i < 100; i++) await other.session.onMessage(mediaMessage());
+    other.gemini.h.inputTranscript('Not great, I feel odd.');
+    for (let i = 0; i < 50; i++) await other.session.onMessage(mediaMessage());
+    other.gemini.h.toolCalls([{ id: 'e1', name: 'report_emergency', args: { quote: 'I feel odd', symptom: 'unwell' } }]);
+    await vi.waitFor(() => expect(other.emergency.raised).toHaveLength(1));
+    expect(other.emergency.raised[0]).toMatchObject({ startMs: 1000, endMs: 4000 });
   });
 
   it('fires once per category even when repeated', async () => {
@@ -1122,4 +1274,143 @@ it('does not let end_call skip the checks or erase an exhausted-silence ending',
     await vi.advanceTimersByTimeAsync(151);
     expect((await ctx.store.getCall(IDS.residentId, IDS.callId))!.conversation).toMatchObject({ endedBy: 'silent_after_greeting', noResponseEscalated: true });
   } finally { await ctx.session.finish('resident'); vi.useRealTimers(); }
+});
+
+describe('F03: the follow-up question handed to a call', () => {
+  const QUESTION = 'Did you sleep well last night?';
+  const approved = {
+    id: 'f1',
+    topics: ['sleep' as const],
+    question: QUESTION,
+    summary: 'Checks how they slept.',
+    status: 'approved' as const,
+    createdAt: '2026-10-01T00:00:00.000Z',
+    createdBy: { uid: 'staff-1', name: 'Tanaka' },
+    approvedAt: '2026-10-01T00:05:00.000Z',
+    approvedBy: { uid: 'staff-1', name: 'Tanaka' },
+    attempts: 0,
+  };
+  const putCase = (ctx: Awaited<ReturnType<typeof setup>>, rule: 'R2' | 'R1' = 'R2') =>
+    ctx.store.putCase({
+      id: 'case-1',
+      orgId: 'org-1',
+      residentId: IDS.residentId,
+      rule,
+      autoUrgency: 'watch',
+      status: 'open',
+      detections: [],
+      firstDetectedAt: '2026-10-01T00:00:00.000Z',
+      updatedAt: '2026-10-01T00:00:00.000Z',
+      notifications: [],
+      followUps: [approved],
+    });
+
+  it('puts the approved question into the prompt and marks it asked in this call', async () => {
+    const ctx = await setup();
+    await putCase(ctx);
+    await ctx.session.onMessage(startMessage());
+    expect(ctx.live.last.setup.systemInstruction).toContain(`"${QUESTION}"`);
+    const saved = (await ctx.store.getCase('case-1'))!.followUps![0]!;
+    expect(saved).toMatchObject({ status: 'asked', attempts: 1, askedCallId: IDS.callId });
+    await ctx.session.finish('resident');
+  });
+
+  it('does not ask on a call staff requested, which belongs to the moment and not to the schedule', async () => {
+    const ctx = await setup({ call: { trigger: 'staff', requestedBy: 'staff-1' } });
+    await putCase(ctx);
+    await ctx.session.onMessage(startMessage());
+    expect(ctx.live.last.setup.systemInstruction).not.toContain(QUESTION);
+    expect((await ctx.store.getCase('case-1'))!.followUps![0]!.status).toBe('approved');
+    await ctx.session.finish('resident');
+  });
+
+  it('does not ask for an emergency case, or one that is not approved yet', async () => {
+    const emergency = await setup();
+    await putCase(emergency, 'R1');
+    await emergency.session.onMessage(startMessage());
+    expect(emergency.live.last.setup.systemInstruction).not.toContain(QUESTION);
+    await emergency.session.finish('resident');
+
+    const waiting = await setup();
+    await putCase(waiting);
+    await waiting.store.mutateCase('case-1', (c) => ({ case: { ...c, followUps: [{ ...approved, status: 'proposed' }] }, events: [] }));
+    await waiting.session.onMessage(startMessage());
+    expect(waiting.live.last.setup.systemInstruction).not.toContain(QUESTION);
+    await waiting.session.finish('resident');
+  });
+
+  it('still makes the call, and says so in the log, when the question cannot be read', async () => {
+    const ctx = await setup();
+    ctx.store.listCasesByResident = async () => {
+      throw new Error('firestore unavailable');
+    };
+    await ctx.session.onMessage(startMessage());
+    expect(ctx.session.currentState).toBe('active');
+    expect(ctx.live.last.setup.systemInstruction).not.toContain(QUESTION);
+    expect(ctx.logged.some((l) => l.level === 'warn' && l.obj.err === 'firestore unavailable')).toBe(true);
+    await ctx.session.finish('resident');
+  });
+
+  it('hands the same question to a stream that reconnects, and counts it once', async () => {
+    const ctx = await setup();
+    await putCase(ctx);
+    await ctx.session.onMessage(startMessage());
+    await ctx.session.finish('resident');
+    const again = await setup();
+    // The same call, a second stream: the question already marked asked comes back instead of a new one.
+    await again.store.putCase((await ctx.store.getCase('case-1'))!);
+    await again.session.onMessage(startMessage());
+    expect(again.live.last.setup.systemInstruction).toContain(`"${QUESTION}"`);
+    expect((await again.store.getCase('case-1'))!.followUps![0]).toMatchObject({ attempts: 1, askedCallId: IDS.callId });
+    await again.session.finish('resident');
+  });
+});
+
+describe('CallSession: a resident whose calls are in Japanese', () => {
+  const ja = () => started({ resident: { language: 'ja', preferredName: 'はなこ' } });
+  const endCall = (ctx: Awaited<ReturnType<typeof started>>) =>
+    ctx.gemini.h.toolCalls([{ id: `f${ctx.gemini.tools.length}`, name: 'end_call', args: { reason: 'completed' } }]);
+  const endMarks = (ctx: Awaited<ReturnType<typeof started>>) => ctx.socket.ofType('mark').filter((m) => String(m.mark.name).startsWith('end'));
+
+  it('asks Live for Japanese speech and tells the model to speak Japanese', async () => {
+    const ctx = await ja();
+    expect(ctx.gemini.setup.languageCode).toBe('ja-JP');
+    expect(ctx.gemini.setup.systemInstruction).toContain('Japanese');
+    expect(ctx.gemini.setup.systemInstruction).toContain(END_QUESTION_JA);
+  });
+
+  it('leaves an English resident on the default voice language', async () => {
+    const ctx = await started();
+    expect(ctx.gemini.setup.languageCode).toBeUndefined();
+  });
+
+  it('raises an emergency from Japanese words and tells them about 119', async () => {
+    const ctx = await ja();
+    ctx.gemini.h.outputTranscript('ご気分はいかがですか？');
+    ctx.gemini.h.inputTranscript('胸が');
+    ctx.gemini.h.inputTranscript('すごく痛いです');
+    expect(ctx.gemini.texts).toContain(emergencyCue('はなこ', 'ja'));
+    await vi.waitFor(() => expect(ctx.emergency.raised).toHaveLength(1));
+    expect(ctx.emergency.raised[0]).toMatchObject({ category: 'chest_pain' });
+  });
+
+  it('ends on a plain はい to the Japanese end question after さようなら', async () => {
+    const ctx = await ja();
+    ctx.gemini.h.outputTranscript(`楽しかったです。${END_QUESTION_JA}`);
+    ctx.gemini.h.inputTranscript('はい。');
+    ctx.gemini.h.outputTranscript('ありがとうございました。さようなら。');
+    endCall(ctx);
+    expect(ctx.gemini.tools.at(-1)).toMatchObject({ scheduling: 'SILENT', response: { status: 'ok' } });
+    await ctx.session.onMessage(markMessage(endMarks(ctx).at(-1)!.mark.name));
+    expect(ctx.socket.closed).toBe(true);
+  });
+
+  it('refuses to end, in Japanese terms, when the resident has not asked', async () => {
+    const ctx = await ja();
+    ctx.gemini.h.inputTranscript('お昼はおそばでした。');
+    ctx.gemini.h.outputTranscript('いいですね。さようなら。');
+    endCall(ctx);
+    expect(ctx.gemini.tools.at(-1)!.response).toMatchObject({ status: 'error' });
+    expect(ctx.gemini.tools.at(-1)!.response.message).toContain(END_QUESTION_JA);
+  });
 });

@@ -258,10 +258,48 @@ export interface CaseDetail {
   speechTrend: SpeechPoint[];
   /** Missing from servers older than the speech chart; null until the resident has a baseline. */
   speechBaseline?: SpeechBaseline | null;
+  /** F02: R3 cases only. Missing from servers older than the comparison, and null for other cases. */
+  speechComparison?: SpeechComparison | null;
   screening?: Screening;
+  /** F03: the questions asked for on this case, newest first. Missing from servers older than it. */
+  followUps?: FollowUpItem[];
+  followUpOptions?: { id: string; label: string }[];
+  followUpState?: 'available' | 'open' | 'closed' | 'emergency' | 'disabled';
   events: { at: string; actorUid: string; type: string; reason?: string; from?: string | number | null; to?: string | number | null }[];
   statusOptions: { value: string; label: string }[];
   urgencyOptions: { value: string; label: string; meaning: string }[];
+}
+
+export type FollowUpStatus = 'proposed' | 'approved' | 'asked' | 'answered' | 'unconfirmed' | 'discarded';
+
+/** F03, staff only: a question Hachi is asked to put to the resident on a later call. */
+export interface FollowUpItem {
+  id: string;
+  topics: { id: string; label: string }[];
+  question: string;
+  summary: string;
+  status: FollowUpStatus;
+  statusLabel: string;
+  createdAt: string;
+  createdBy: string;
+  approvedAt: string | null;
+  approvedBy: string | null;
+  attemptsLeft: number;
+  discardable: boolean;
+  askedAt: string | null;
+  result: {
+    at: string;
+    outcome: 'answered' | 'no_answer' | 'not_reached' | 'not_reviewed';
+    text: string;
+    /** The resident's words; empty once the call's retention period has ended. */
+    quote: string | null;
+    callId: string | null;
+    startMs: number | null;
+    endMs: number | null;
+    callAt: string | null;
+    recordingAvailable: boolean;
+    media: CallMedia;
+  } | null;
 }
 
 export interface StaffTag extends TagLabel {
@@ -301,6 +339,36 @@ export interface SpeechBaseline {
   to: string;
   callCount: number;
   ranges: Record<string, { audio?: UsualRange; transcript?: UsualRange } | undefined>;
+}
+
+/** One answer to a set question, with where it is in the recording. */
+export interface ComparedAnswer {
+  callId: string;
+  at: string;
+  answer: string;
+  quote: string;
+  startMs: number;
+  endMs: number;
+  /** How long they took to start answering once Hachi stopped; null when they started before it had. */
+  responseMs?: number | null;
+  /** Stops and restarts heard in the answer, as said; absent when the recording was not listened to. */
+  repairs?: { kind: 'filler' | 'repetition' | 'false_start' | 'correction'; quote: string }[];
+}
+
+export interface SpeechComparison {
+  callId: string | null;
+  at: string | null;
+  /** The features that moved, with the usual average and the average over the recent calls. */
+  changes: { feature: string; label: string; baselineMean: number; recentMean: number }[];
+  /** How many recent calls `recentMean` averages; null when the detection did not record it. */
+  averagedOver: number | null;
+  recentCalls: number;
+  recentRecordings: number;
+  usualCalls: number;
+  usualRecordings: number;
+  questions: { itemId: string; question: string; usual: ComparedAnswer; usualFromBaseline: boolean; recent: ComparedAnswer }[];
+  /** Why nothing could be compared; null when there are questions to show. */
+  message: string | null;
 }
 
 export type DomainState = 'good' | 'mixed' | 'concern' | 'unmentioned';
@@ -383,6 +451,8 @@ export interface Resident {
   phone: string;
   callTime: string;
   timeZone: string;
+  /** What Hachi speaks on their calls; absent means English. Fixed once they are added. */
+  language?: 'en' | 'ja';
   active: boolean;
   /** Fictional demo records cannot receive real calls. */
   synthetic?: boolean;

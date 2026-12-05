@@ -119,7 +119,7 @@ export function ResidentFields({ resident, timeZone }: { resident?: Resident; ti
       <fieldset>
         <legend>{t('Patient', '利用者')}</legend>
         {destinations && (
-          <p className="meta">{t('This is a demo organization: numbers are chosen from its registered test phones, whose holders have agreed to be rung.', 'デモ用の事業所です。電話番号は、着信に同意した持ち主が登録したテスト用電話から選びます。')}</p>
+          <p className="meta">{t('Numbers are chosen from the registered test phones, whose holders have agreed to be rung.', '電話番号は、着信に同意した持ち主が登録したテスト用電話から選びます。')}</p>
         )}
         <div className="field-grid">
           <label>{t('Full name', '氏名')}<input name="name" required maxLength={100} defaultValue={resident?.name} /></label>
@@ -132,6 +132,20 @@ export function ResidentFields({ resident, timeZone }: { resident?: Resident; ti
           <label>{t('Daily call time', '毎日の電話の時刻')}
             <input name="callTime" type="time" step={60} required defaultValue={resident?.callTime ?? '10:00'} aria-describedby="call-time-hint" />
             <span id="call-time-hint" className="hint">{callTimeZoneLabel(resident?.timeZone ?? timeZone ?? 'Asia/Tokyo')} · {t('Set separately for each patient.', '利用者ごとに設定します。')}</span>
+          </label>
+          <label>{t('Language of the calls', '電話の言語')}
+            <select name="language" defaultValue={resident?.language ?? 'ja'} disabled={Boolean(resident)} aria-describedby="language-hint">
+              <option value="ja">{t('Japanese (日本語)', '日本語')}</option>
+              <option value="en">{t('English', '英語 (English)')}</option>
+            </select>
+            <span id="language-hint" className="hint">
+              {resident
+                ? t('Fixed once the patient is added.', '利用者を登録したあとは変更できません。')
+                : t(
+                  'Family summaries use it too. It cannot be changed later, because changes in speech are compared with earlier calls.',
+                  'ご家族向けの要約もこの言語になります。話し方の変化を以前の電話と比べるため、あとから変更できません。',
+                )}
+            </span>
           </label>
         </div>
         <PortraitField current={resident?.portrait} />
@@ -182,6 +196,7 @@ export function readResidentForm(form: FormData, { clearing = false }: { clearin
     preferredName: text('preferredName'),
     phone: text('phone'),
     callTime: text('callTime'),
+    ...(clearing ? {} : optional('language', 'language')),
     vulnerability: {
       livesAlone: form.get('livesAlone') === 'on',
       hasCloseSupporter: form.get('hasCloseSupporter') === 'on',

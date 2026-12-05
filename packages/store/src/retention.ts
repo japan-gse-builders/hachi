@@ -26,5 +26,10 @@ export function stripCallMediaText(call: CallRecord): CallRecord {
     const { quote: _quote, ...alert } = emergency;
     next.emergency = alert;
   }
+  // F02 clips quote the transcript, and the recording they point into is gone.
+  if (next.analysis?.clips) {
+    const { clips: _clips, ...analysis } = next.analysis;
+    next.analysis = analysis;
+  }
   return next;
 }

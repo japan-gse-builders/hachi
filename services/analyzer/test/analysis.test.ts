@@ -1,7 +1,7 @@
-import type { CallSpeechSample, Turn } from '@hachi/core';
+import { parseWav, type CallSpeechSample, type Turn } from '@hachi/core';
 import { describe, expect, it } from 'vitest';
 import { analyse, groundAnswers, groundContactRequest, groundEmergencies, type AnalysisInput } from '../src/analysis.js';
-import { call, NOW, resident, review, TRANSCRIPT } from './fixtures.js';
+import { call, NOW, recording, resident, review, TRANSCRIPT } from './fixtures.js';
 
 function input(overrides: Partial<AnalysisInput> = {}): AnalysisInput {
   return { resident: resident(), call: call(), transcript: TRANSCRIPT, history: [], review: review(), model: 'gemini-test', now: NOW, ...overrides };
@@ -218,6 +218,12 @@ describe('analyse', () => {
       expect(analyse(input({ transcript: t, review: null })).detections[0]!.summary).toBe('Possible emergency found when reviewing the call');
     });
 
+    it('reads a Japanese resident\'s words with the Japanese rules', () => {
+      const t: Turn[] = [{ speaker: 'resident', text: '胸が苦しいんです', startMs: 0, endMs: 1000 }];
+      expect(analyse(input({ resident: resident({ language: 'ja' }), transcript: t, review: null })).detections[0]).toMatchObject({ rule: 'R1' });
+      expect(analyse(input({ transcript: t, review: null })).detections.filter((d) => d.rule === 'R1')).toEqual([]);
+    });
+
     it('is skipped when the emergency was already raised during the call', () => {
       const c = call({ emergency: { at: NOW.toISOString(), caseId: 'case-9', quote: 'I am tired' } });
       expect(rules(input({ call: c, review: hedged }))).toEqual([]);
@@ -338,6 +344,15 @@ describe('analyse', () => {
       expect(d.summary).toContain('Response time is longer than usual');
       expect(d.summary).not.toMatch(/trend/i);
       expect(r.update.speech!.usable).toBe(true);
+    });
+
+    it('records which call the change came from and which features moved, for the comparison', () => {
+      const r = analyse(input({ transcript: long, review: slowReview, history: [...baseline, ...recent] }));
+      const d = r.detections.find((x) => x.rule === 'R3')!;
+      expect(d.speechChange).toMatchObject({ callId: '2026-10-02-1' });
+      expect(d.speechChange!.recentCallIds!.at(-1)).toBe('2026-10-02-1');
+      expect(d.speechChange!.recentCallIds!.length).toBeGreaterThanOrEqual(3);
+      expect(d.speechChange!.contributors.map((c) => c.feature)).toContain('responseLatencyMs');
     });
 
     it('words the trend so a flat one does not read as "no change"', () => {
@@ -464,4 +479,46 @@ describe('issue #15: exhausted prompt sequence', () => {
 it('does not duplicate an R1 no-response flag after staff have already handled it', () => {
   const result = analyse(input({ call: call({ conversation: { endedBy: 'silent_after_greeting', at: NOW.toISOString(), noResponseEscalated: true, noResponseCaseId: 'already-flagged' } }), transcript: [], review: null }));
   expect(result.detections).toEqual([]);
+});
+
+describe('F02: answer clips', () => {
+  // The fixture recording answers TRANSCRIPT: the resident speaks from 5 s and from 13 s, and turn 3 is the 13 s answer.
+  const answered = (turn: number) => review({ answers: [{ itemId: 'uls3.left_out', answer: 'Often', turn }] });
+
+  it('locates a set-question answer in the recording and stores it on the call', () => {
+    const r = analyse(input({ audio: parseWav(recording()), review: answered(3) }));
+    expect(r.update.analysis.clips).toEqual([
+      { itemId: 'uls3.left_out', answer: 'Often', startMs: 11000, endMs: 17000, quote: TRANSCRIPT[3]!.text, responseMs: 1000 },
+    ]);
+    expect(r.update.analysis.answers).toEqual([{ date: '2026-10-02', itemId: 'uls3.left_out', option: 2 }]);
+  });
+
+  it('gives the clip the repairs heard in its answer when the recording was listened to', () => {
+    const repairs = [
+      { kind: 'false_start' as const, quote: 'grand- grandson', startMs: 7200 },
+      { kind: 'repetition' as const, quote: 'a a biscuit', startMs: 15100 },
+    ];
+    const timing = { responseLatencyMs: 1000, repairRate: 4, examples: [], repairs };
+    const r = analyse(input({ audio: parseWav(recording()), review: answered(3), timing }));
+    expect(r.update.analysis.clips![0]!.repairs).toEqual([{ kind: 'repetition', quote: 'a a biscuit' }]);
+  });
+
+  it('makes no clips for a reconnected call, whose turn times do not follow its first recording', () => {
+    for (const reconnected of [call({ streams: 2 }), call({ extraAudioUris: ['gs://hachi-audio/res-1/2026-10-02-1-2.wav'] })]) {
+      const r = analyse(input({ call: reconnected, audio: parseWav(recording()), review: answered(3) }));
+      expect(r.update.analysis.clips).toBeUndefined();
+      expect(r.update.analysis.answers).toHaveLength(1);
+    }
+  });
+
+  it('leaves the clips off without a recording, and keeps the answers', () => {
+    const r = analyse(input({ review: answered(3) }));
+    expect(r.update.analysis.clips).toBeUndefined();
+    expect(r.update.analysis.answers).toHaveLength(1);
+  });
+
+  it('makes no clips for imported history', () => {
+    const r = analyse(input({ audio: parseWav(recording()), review: answered(3), call: call({ source: 'imported' }) }));
+    expect(r.update.analysis.clips).toBeUndefined();
+  });
 });

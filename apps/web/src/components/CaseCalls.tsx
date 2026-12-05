@@ -2,11 +2,11 @@ import { useId, useState } from 'react';
 import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { callStatusLabel, minutes, speakerLabel, topicList } from '../format';
-import { LIFE_DOMAINS, STATES, staffTagLine } from '../glance';
+import { LIFE_DOMAINS, staffTagLine } from '../glance';
 import { dateLocale, t } from '../i18n';
-import { domainLevel, SEVERITY, type Severity } from '../signals';
+import { domainLevel, type Severity } from '../signals';
 import type { CaseDetail, DomainState } from '../types';
-import { SeverityChip } from './Signals';
+import { IndicatorMark, SeverityChip, SignalsLegend } from './Signals';
 import { LoadError } from './States';
 import { expiredMediaLabel, isMediaExpired, RecordingPlayer } from './RecordingPlayer';
 
@@ -17,6 +17,9 @@ type Resident = Pick<CaseDetail['resident'], 'id' | 'name'>;
 const SHOWN = 7;
 
 const CALL_SEVERITY: Record<string, Severity> = { completed: 'good', no_answer: 'soon', failed: 'system' };
+
+/** The colors a life area can take, for the legend under the calls. */
+const DOMAIN_LEVELS: readonly Severity[] = ['good', 'soon', 'today', 'none'];
 
 const TZ = 'Asia/Tokyo';
 const localDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d);
@@ -40,7 +43,7 @@ function oneLine(c: Call): string {
   return c.status === 'completed' ? t('No notes for this call.', 'この通話の記録はありません。') : '';
 }
 
-/** The six life areas for one call, in the order the indicator bar uses. */
+/** The six life areas for one call, drawn and ordered as in the indicator bar. */
 export function CaseDomainDots({ domains }: { domains: Record<string, DomainState> | undefined }) {
   const marks = LIFE_DOMAINS.map((d) => {
     const state = domains && Object.hasOwn(domains, d.key) ? domains[d.key] : undefined;
@@ -48,11 +51,7 @@ export function CaseDomainDots({ domains }: { domains: Record<string, DomainStat
   });
   return (
     <span className="case-dots" role="img" aria-label={marks.map((m) => `${m.label}: ${m.level.word}`).join(t(', ', '、'))}>
-      {marks.map((m) => (
-        <span key={m.key} className={`case-dot sev-${m.level.severity}`} title={`${m.label}: ${m.level.word}`} aria-hidden="true">
-          {SEVERITY[m.level.severity].symbol === '–' ? '' : SEVERITY[m.level.severity].symbol}
-        </span>
-      ))}
+      {marks.map((m) => <IndicatorMark key={m.key} name={m.key} severity={m.level.severity} title={`${m.label}: ${m.level.word}`} />)}
     </span>
   );
 }
@@ -176,12 +175,10 @@ export function CaseCalls({ calls, now, quotedCallIds, resident }: { calls: Call
         <p className="meta">{t('No calls yet.', 'まだ電話はありません。')}</p>
       ) : (
         <>
-          <p className="case-dots-key meta" aria-hidden="true">
-            {t(
-              `Squares, left to right: ${LIFE_DOMAINS.map((d) => d.label).join(', ')}. ${STATES.concern.symbol} worth a call, ${STATES.mixed.symbol} some concern, ${STATES.good.symbol} good, hollow not talked about.`,
-              `四角は左から ${LIFE_DOMAINS.map((d) => d.label).join('、')}。${STATES.concern.symbol} 連絡したほうがよい、${STATES.mixed.symbol} やや気がかり、${STATES.good.symbol} 良好、白抜きは話題に出なかった項目です。`,
-            )}
-          </p>
+          <details className="disclosure">
+            <summary>{t('What the colors and icons mean', '色とアイコンの意味')}</summary>
+            <div className="disclosure-body"><SignalsLegend levels={DOMAIN_LEVELS} /></div>
+          </details>
           <ol className="case-call-list">
             {shown.map((c) => (
               <li key={c.id}>
