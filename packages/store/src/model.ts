@@ -27,6 +27,8 @@ export const RESIDENT_PORTRAITS = [
   'grandfather-1', 'grandfather-2', 'grandfather-3', 'grandfather-4', 'grandfather-5',
 ] as const;
 export type ResidentPortrait = (typeof RESIDENT_PORTRAITS)[number];
+/** A photo staff uploaded instead of an illustration: a small, square image as a data URL. */
+export type ResidentPhoto = `data:image/${'jpeg' | 'png' | 'webp'};base64,${string}`;
 
 /**
  * The staff member in charge, who gets the alerts. Copied from the account of whoever is
@@ -89,7 +91,7 @@ export interface Resident {
   timeZone: string;
   vulnerability: VulnerabilityProfile;
   householdNotes?: string;
-  portrait?: ResidentPortrait;
+  portrait?: ResidentPortrait | ResidentPhoto;
   staff: StaffContact;
   family?: FamilyContact;
   /** Absent means nothing has been agreed, which is treated as "no". */

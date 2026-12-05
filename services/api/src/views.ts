@@ -50,7 +50,7 @@ import {
   type Turn,
   type WellbeingTagId,
 } from '@hachi/core';
-import { callMediaState, lonelinessFor, type CallRecord, type CallWellbeing, type CaseEvent, type Resident, type ResidentPortrait, type StoredCase } from '@hachi/store';
+import { callMediaState, lonelinessFor, type CallRecord, type CallWellbeing, type CaseEvent, type Resident, type StoredCase } from '@hachi/store';
 
 function prioritizeStored(c: StoredCase, residentCases: StoredCase[], r: Resident, now: Date, locale: Locale): PrioritizedCase {
   const p = prioritize(c, residentCases, r.vulnerability, now, locale);
@@ -61,7 +61,7 @@ export interface QueueItem {
   caseId: string;
   residentId: string;
   residentName: string;
-  residentPortrait: ResidentPortrait | null;
+  residentPortrait: Resident['portrait'] | null;
   rule: string;
   urgency: string;
   urgencyLabel: string;
