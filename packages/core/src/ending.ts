@@ -5,11 +5,16 @@
  * so every check here leans towards keeping the call open: an ambiguous answer costs one more
  * question, a wrong guess costs the call.
  *
- * English only, like the calls. Transcripts arrive with or without punctuation, so nothing here
- * depends on it except where the absence only makes the answer more conservative, and one place
- * where it would loop: Hachi's own end question is recognised by its words when it carries no
- * punctuation at all, or a plain "yes" to it would never count.
+ * Transcripts arrive with or without punctuation, so nothing here depends on it except where the
+ * absence only makes the answer more conservative, and one place where it would loop: Hachi's own
+ * end question is recognised by its words when it carries no punctuation at all, or a plain "yes"
+ * to it would never count. Japanese calls use the same rules in `endingJa.ts`.
  */
+
+import { END_QUESTION_JA, isClosingReplyJa, isSpokenFarewellJa, residentWantsToEndJa } from './endingJa.js';
+import type { Locale } from './types.js';
+
+export { END_QUESTION_JA };
 
 /** The one question whose answer can be a plain "yes" (see `residentWantsToEnd`). Hachi asks it word for word. */
 export const END_QUESTION = 'Would you like to end our call now?';
@@ -86,7 +91,8 @@ function askedWhetherToEnd(agentText: string): boolean {
  * (a) Does the resident want this call to end? `residentText` is their latest turn;
  * `previousAgentText` is what Hachi said just before it, which is what a bare "yes" is answering.
  */
-export function residentWantsToEnd(residentText: string, previousAgentText = ''): boolean {
+export function residentWantsToEnd(residentText: string, previousAgentText = '', language: Locale = 'en'): boolean {
+  if (language === 'ja') return residentWantsToEndJa(residentText, previousAgentText);
   const text = normalized(residentText);
   if (!text || CONTINUE.test(text) || NEGATED.test(text) || NOT_NOW.test(text) || QUESTION.test(text)) return false;
   if (ASKED_TO_END.test(text)) return !LATER.test(text);
@@ -95,7 +101,8 @@ export function residentWantsToEnd(residentText: string, previousAgentText = '')
 }
 
 /** (b) Is this Hachi turn a goodbye, rather than a question or a goodbye taken back? */
-export function isSpokenFarewell(agentText: string): boolean {
+export function isSpokenFarewell(agentText: string, language: Locale = 'en'): boolean {
+  if (language === 'ja') return isSpokenFarewellJa(agentText);
   const text = normalized(agentText);
   return (
     /\b(?:goodbye|good bye|bye)\b/.test(text) &&
@@ -120,6 +127,12 @@ const CLOSING_WORDS = new Set([
  * "oh, wait", "actually, one thing" — means they are still talking, and the call stays open.
  * Nothing heard yet counts as closing, so a cough-length transcript does not reopen a call.
  */
-export function isClosingReply(residentText: string): boolean {
+export function isClosingReply(residentText: string, language: Locale = 'en'): boolean {
+  if (language === 'ja') return isClosingReplyJa(residentText);
   return plainWords(normalized(residentText)).every((w) => CLOSING_WORDS.has(w));
+}
+
+/** The question Hachi asks word for word before ending, in the language of the call. */
+export function endQuestion(language: Locale): string {
+  return language === 'ja' ? END_QUESTION_JA : END_QUESTION;
 }

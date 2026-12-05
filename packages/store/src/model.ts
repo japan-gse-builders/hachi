@@ -14,6 +14,7 @@ import type {
   FollowUp,
   IntakeObservation,
   ItemAnswer,
+  Locale,
   OutboxMessage,
   Turn,
   Urgency,
@@ -86,6 +87,8 @@ export interface Resident {
   preferredName: string;
   phone: string;
   channel: CallChannel;
+  /** The language Hachi speaks with them and the family summaries are written in. Absent means English. */
+  language?: Locale;
   /** Daily call time, HH:mm in `timeZone` (CNV-01). */
   callTime: string;
   timeZone: string;

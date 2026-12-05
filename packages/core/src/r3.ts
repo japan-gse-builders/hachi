@@ -77,8 +77,20 @@ export const MIN_RESIDENT_WORDS = 60;
 const MATTR_WINDOW = 50;
 
 const REPAIR_MARKERS = /\b(i mean|sorry,? i mean|what i meant|let me start again|no wait|uh|um|er|erm)\b/g;
+/** Japanese has no word boundaries for `\b`; "あの" alone is also "that", so only the drawn-out filler counts. */
+const JA_REPAIR_MARKERS = /えーと|ええと|えっと|えーっと|あのー|あのう|えー|うーん|なんだっけ|何だっけ|じゃなくて|ではなくて|違う、|いや、/g;
+const JAPANESE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const jaWords = new Intl.Segmenter('ja', { granularity: 'word' });
 
+/**
+ * Words for MATTR and repair rates. Japanese is written without spaces, so it is split by the ICU
+ * dictionary; the units differ from English words, which is harmless because R3 only ever compares
+ * a resident with their own earlier calls.
+ */
 export function tokenize(text: string): string[] {
+  if (JAPANESE.test(text)) {
+    return [...jaWords.segment(text.normalize('NFKC'))].filter((s) => s.isWordLike).map((s) => s.segment.toLowerCase());
+  }
   return text
     .toLowerCase()
     .replace(/[\u2018\u2019]/g, "'")
@@ -108,7 +120,7 @@ export function mattr(tokens: string[], window = MATTR_WINDOW): number | null {
 export function repairRate(text: string): number | null {
   const tokens = tokenize(text);
   if (tokens.length === 0) return null;
-  const markers = text.toLowerCase().match(REPAIR_MARKERS)?.length ?? 0;
+  const markers = (text.toLowerCase().match(REPAIR_MARKERS)?.length ?? 0) + (text.normalize('NFKC').match(JA_REPAIR_MARKERS)?.length ?? 0);
   let repeats = 0;
   for (let i = 1; i < tokens.length; i++) if (tokens[i] === tokens[i - 1]) repeats++;
   const cutoffs = text.match(/\b\w+-\s/g)?.length ?? 0;

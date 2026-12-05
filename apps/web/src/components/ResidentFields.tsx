@@ -61,6 +61,15 @@ export function ResidentFields({ resident, timeZone }: { resident?: Resident; ti
             <input name="callTime" type="time" step={60} required defaultValue={resident?.callTime ?? '10:00'} aria-describedby="call-time-hint" />
             <span id="call-time-hint" className="hint">{callTimeZoneLabel(resident?.timeZone ?? timeZone ?? 'Asia/Tokyo')} · Set separately for each patient.</span>
           </label>
+          <label>Language of the calls
+            <select name="language" defaultValue={resident?.language ?? 'ja'} disabled={Boolean(resident)} aria-describedby="language-hint">
+              <option value="ja">Japanese (日本語)</option>
+              <option value="en">English</option>
+            </select>
+            <span id="language-hint" className="hint">
+              {resident ? 'Fixed once the patient is added.' : 'Family summaries use it too. It cannot be changed later, because changes in speech are compared with earlier calls.'}
+            </span>
+          </label>
         </div>
         <div className="portrait-field" role="radiogroup" aria-labelledby="portrait-label">
           <span id="portrait-label" className="control-label">Picture beside their name</span>
@@ -126,6 +135,7 @@ export function readResidentForm(form: FormData, { clearing = false }: { clearin
     preferredName: text('preferredName'),
     phone: text('phone'),
     callTime: text('callTime'),
+    ...(clearing ? {} : optional('language', 'language')),
     vulnerability: {
       livesAlone: form.get('livesAlone') === 'on',
       hasCloseSupporter: form.get('hasCloseSupporter') === 'on',

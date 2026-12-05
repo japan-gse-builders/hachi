@@ -445,6 +445,8 @@ export interface Resident {
   phone: string;
   callTime: string;
   timeZone: string;
+  /** What Hachi speaks on their calls; absent means English. Fixed once they are added. */
+  language?: 'en' | 'ja';
   active: boolean;
   /** Fictional demo records cannot receive real calls. */
   synthetic?: boolean;

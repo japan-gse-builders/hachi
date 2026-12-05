@@ -96,7 +96,7 @@ function r1Detection(input: AnalysisInput): Detection | null {
   const found: { evidence: Evidence; confidence: number; symptom?: string }[] = [];
   for (const t of transcript) {
     if (t.speaker !== 'resident') continue;
-    const signals = detectR1(t.text);
+    const signals = detectR1(t.text, resident.language);
     if (signals.length) found.push({ evidence: evidence(call.id, t), confidence: Math.max(...signals.map((s) => s.confidence)) });
   }
   if (review) found.push(...groundEmergencies(review, transcript, call.id));

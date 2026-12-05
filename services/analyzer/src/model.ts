@@ -34,6 +34,8 @@ export interface ReviewInput {
   preferredName: string;
   transcript: Turn[];
   staffLocale: Locale;
+  /** What the call was in, which is also what family read. Absent means English. */
+  language?: Locale;
   /** The set questions this call was told to ask; nothing else can be answered. */
   items?: readonly ScreenItem[];
   /** F03: the approved question this call was told to put, word for word. */
@@ -237,15 +239,21 @@ export const responseJsonSchema = (items: readonly ScreenItem[] = [], withFollow
 
 const TAG_LIST = WELLBEING_TAGS.map((t) => `- ${t.id}: ${t.label.en}${'hint' in t ? ` (${t.hint})` : ''}`);
 
-const STAFF_LANGUAGE: Record<Locale, string> = { ja: 'Japanese', en: 'English' };
+const LANGUAGE_NAME: Record<Locale, string> = { ja: 'Japanese', en: 'English' };
 
 /** DET-01/02, QUE-02, FAM-03, SPK-01/04, CNV-07. */
-export function reviewInstruction(staffLocale: Locale, items: readonly ScreenItem[] = [], followUp?: { question: string }): string {
+export function reviewInstruction(
+  staffLocale: Locale,
+  items: readonly ScreenItem[] = [],
+  followUp?: { question: string },
+  language: Locale = 'en',
+): string {
+  const spoken = LANGUAGE_NAME[language];
   const asked = items.flatMap((i) => [
     `- ${i.id}: "${i.text}" Its answers: ${i.options.map((o) => o.label).join(' / ')}.`,
   ]);
   return [
-    'You review the transcript of a daily check-in phone call between Hachi (an AI assistant) and an older adult who lives in Japan and speaks English.',
+    `You review the transcript of a daily check-in phone call between Hachi (an AI assistant) and an older adult who lives in Japan and speaks ${spoken}.`,
     'Answer only with JSON that matches the schema. Use only what is said in the transcript; never guess or add facts. Turn numbers refer to the [n] labels.',
     '',
     'emergencies: possible acute medical problems the resident has NOW, e.g. chest pain or pressure, trouble breathing or choking, being unable to move or get up, face drooping, slurred speech or sudden weakness, sudden loss of balance, sudden loss of sight or double vision, the worst headache they have ever had, fainting, heavy bleeding, feeling they are dying, or asking for help.',
@@ -254,8 +262,8 @@ export function reviewInstruction(staffLocale: Locale, items: readonly ScreenIte
     '- If unsure whether it is current, include it with a lower confidence. Quote the resident\'s words verbatim and give the turn number of that resident turn.',
     'intake: whether the resident has eaten enough. "poor" if they say they have not eaten, barely ate, skipped meals, or have no appetite, today or yesterday; "normal" if they describe eating as usual; "unknown" if it was not discussed. reportedPoorDays: the number of days they said they have not eaten well (0 if not stated). evidenceTurns: resident turns about meals or drinks.',
     'intake.fluids: whether they have been drinking enough, judged separately from food. "poor" if they say they have drunk little or nothing, or are not thirsty; "normal" if they mention drinks as usual, such as tea with a meal; "unknown" if drinks did not come up. A meal alone does not make it "normal".',
-    `staffSummary: for care staff, in ${STAFF_LANGUAGE[staffLocale]}. health = how they feel, meals = what and how much they ate, topics = short phrases. Write that it was not discussed if it was not. Do not diagnose.`,
-    'familySummary: for family, in plain, warm English. Short, everyday words, no medical terms, no direct quotes, nothing about how they speak. Write that it was not discussed if it was not.',
+    `staffSummary: for care staff, in ${LANGUAGE_NAME[staffLocale]}. health = how they feel, meals = what and how much they ate, topics = short phrases. Write that it was not discussed if it was not. Do not diagnose.`,
+    `familySummary: for family, in plain, warm ${spoken}. Short, everyday words, no medical terms, no direct quotes, nothing about how they speak. Write that it was not discussed if it was not.`,
     'memory: short phrases the resident mentioned that Hachi can ask about next time: topics and events, plans with their timing, and things they like (family, hobbies, pets).',
     'topicCoherence: 0 to 1, how well the resident\'s answers stay on topic and connect to each other (1 = fully coherent). Judge only the resident.',
     'temporaryCondition: true if the resident mentions something temporary that affects their speech today, such as a cold, sore throat, dentures, or being very tired.',
@@ -274,7 +282,7 @@ export function reviewInstruction(staffLocale: Locale, items: readonly ScreenIte
           `followUp: Hachi was asked to put this one question to the resident, word for word: "${followUp.question}". asked = true only if Hachi actually said it (or very nearly) in this call; askedTurn = the Hachi turn where it said it (use 0 if asked is false). answerTurn = the resident turn, after that one, in which they answered it, or null if they did not answer, changed the subject, or said they did not want to say. summary = what they answered in one short plain sentence, using only their own words and nothing else you know; an empty string if answerTurn is null. Do not infer an answer from anything said before the question, and do not judge or diagnose.`,
         ]
       : []),
-    'headline: one short sentence for family in plain, warm English about what the resident said or did, using their name: what they ate, how they slept, where they went, who they saw, what they are planning. Mention a concern gently if there is one. Do not describe their mood or spirits (cheerful, in good spirits, content, calm, low, worried) unless they said it about themselves in so many words and you gave a mood tag with basis "said". No medical or diagnosis words, no quotes, nothing about how they speak, no details about money or medicines.',
+    `headline: one short sentence for family in plain, warm ${spoken} about what the resident said or did, using their name: what they ate, how they slept, where they went, who they saw, what they are planning. Mention a concern gently if there is one. Do not describe their mood or spirits (cheerful, in good spirits, content, calm, low, worried) unless they said it about themselves in so many words and you gave a mood tag with basis "said". No medical or diagnosis words, no quotes, nothing about how they speak, no details about money or medicines.`,
   ].join('\n');
 }
 
@@ -310,7 +318,7 @@ export class GeminiReviewer implements CallReviewer {
         model: this.model,
         contents: formatTranscript(input.preferredName, input.transcript),
         config: {
-          systemInstruction: reviewInstruction(input.staffLocale, input.items, input.followUp),
+          systemInstruction: reviewInstruction(input.staffLocale, input.items, input.followUp, input.language),
           responseMimeType: 'application/json',
           responseJsonSchema: responseJsonSchema(input.items, Boolean(input.followUp)),
           temperature: 0.2,

@@ -82,6 +82,8 @@ export interface LiveSetup {
   systemInstruction: string;
   /** From a previous session of the same call; the server restores the conversation from it. */
   resumeHandle?: string;
+  /** BCP-47. Without it the voice is conditioned on en-US, which an instruction to speak Japanese does not undo. */
+  languageCode?: string;
 }
 
 /**
@@ -151,7 +153,10 @@ export class GeminiLiveConnector implements LiveConnector {
       config: {
         responseModalities: [Modality.AUDIO],
         systemInstruction: setup.systemInstruction,
-        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: this.voice } } },
+        speechConfig: {
+          voiceConfig: { prebuiltVoiceConfig: { voiceName: this.voice } },
+          ...(setup.languageCode ? { languageCode: setup.languageCode } : {}),
+        },
         inputAudioTranscription: {},
         outputAudioTranscription: {},
         tools: [{ functionDeclarations: TOOLS }],
