@@ -2,8 +2,9 @@
  * Registers SYNTHETIC demo residents built from the R3 evaluation scenario, so the staff queue
  * shows real R3 cases with playable evidence. Each call is uploaded to the recordings bucket and
  * analysed in date order by the production worker (`analyzeCall`), exactly as live calls are.
- * Dates are shifted so the last call is today. Residents are paused (no calls are placed) and have
- * no contact details, so nobody is called or notified. Everything is marked `synthetic: true`.
+ * Dates are shifted so the last call is today. Residents are scheduled daily, as the family
+ * dashboard shows a next call only for those, but have no contact details and are marked
+ * `synthetic: true`, which the dispatcher and "Call now" skip, so nobody is called or notified.
  * Names and household notes are made up (`demo-names.json`). Gemini results cached by `eval:r3`
  * are reused.
  *
@@ -25,7 +26,7 @@ import { parseArgs } from 'node:util';
 import { GoogleGenAI } from '@google/genai';
 import type { TaskQueue } from '@hachi/cloud';
 import { FirestoreStore, type CallRecord, type Resident } from '@hachi/store';
-import { parseSpendSettings } from '@hachi/core';
+import { parseSpendSettings, PRIVACY_NOTICE } from '@hachi/core';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
@@ -197,7 +198,8 @@ async function seedPerson({ profile: p, calls }: (typeof people)[number]): Promi
     familyAccess: familyLogins.filter((c) => c.includes('@')).map((email) => ({ email, addedAt: serviceStartedAt, addedBy: 'seed-demo' })),
     familyLookup: familyLogins,
     serviceStartedAt,
-    active: false,
+    active: true,
+    callConsent: { accepted: true, noticeVersion: PRIVACY_NOTICE.version, recordedAt: serviceStartedAt, recordedBy: 'seed-demo' },
     synthetic: true,
     createdAt: serviceStartedAt,
     updatedAt: new Date().toISOString(),
