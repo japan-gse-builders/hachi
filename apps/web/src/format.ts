@@ -1,3 +1,5 @@
+import { dateLocale, getLang, t } from './i18n';
+
 const TONE: Record<string, string> = {
   emergency: 'emergency',
   urgent: 'urgent',
@@ -12,13 +14,13 @@ export function urgencyTone(urgency: string): string {
 /** preferredName is how Hachi greets the resident (it can be "there"), so it is not a label. */
 export function speakerLabel(speaker: 'resident' | 'agent', residentName: string): string {
   if (speaker === 'agent') return 'Hachi';
-  return residentName.trim() || 'Patient';
+  return residentName.trim() || t('Patient', '利用者');
 }
 
 export function formatWhen(iso: string, timeZone = 'Asia/Tokyo'): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat('en-US', {
+  return new Intl.DateTimeFormat(dateLocale(), {
     timeZone,
     month: 'short',
     day: 'numeric',
@@ -28,57 +30,61 @@ export function formatWhen(iso: string, timeZone = 'Asia/Tokyo'): string {
   }).format(date);
 }
 
-const CALL_STATUS: Record<string, string> = {
-  scheduled: 'Scheduled',
-  in_progress: 'In progress',
-  completed: 'Talked',
-  no_answer: 'No answer',
-  failed: 'Could not connect',
+const CALL_STATUS: Record<string, [string, string]> = {
+  scheduled: ['Scheduled', '予定'],
+  in_progress: ['In progress', '通話中'],
+  completed: ['Talked', '話せた'],
+  no_answer: ['No answer', '応答なし'],
+  failed: ['Could not connect', 'つながらなかった'],
 };
 
 export function callStatusLabel(status: string): string {
-  return CALL_STATUS[status] ?? status;
+  const label = CALL_STATUS[status];
+  return label ? t(...label) : status;
 }
 
-const EVENT_TYPE: Record<string, string> = {
-  claimed: 'Case taken on',
-  urgency_changed: 'Urgency changed',
-  rank_changed: 'Rank adjusted',
-  status_changed: 'Status changed',
-  closed: 'Closed',
-  follow_up_approved: 'Follow-up question approved',
-  follow_up_discarded: 'Follow-up question discarded',
-  follow_up_answered: 'Follow-up answered',
-  follow_up_unconfirmed: 'Follow-up not confirmed (未確認)',
+const EVENT_TYPE: Record<string, [string, string]> = {
+  claimed: ['Case taken on', 'ケースを担当'],
+  urgency_changed: ['Urgency changed', '緊急度を変更'],
+  rank_changed: ['Rank adjusted', '順位を調整'],
+  status_changed: ['Status changed', '状態を変更'],
+  closed: ['Closed', '完了'],
+  follow_up_approved: ['Follow-up question approved', '確認の質問を承認'],
+  follow_up_discarded: ['Follow-up question discarded', '確認の質問を破棄'],
+  follow_up_answered: ['Follow-up answered', '確認の質問に回答あり'],
+  follow_up_unconfirmed: ['Follow-up not confirmed (未確認)', '確認の質問は未確認'],
 };
 
 export function eventLabel(type: string): string {
-  return EVENT_TYPE[type] ?? type.replace(/_/g, ' ');
+  const label = EVENT_TYPE[type];
+  return label ? t(...label) : type.replace(/_/g, ' ');
 }
 
-const FEATURE: [string, string, (v: number) => string][] = [
-  ['lexicalDiversity', 'vocabulary', (v) => v.toFixed(2)],
-  ['repairRate', 'self-corrections', (v) => v.toFixed(1)],
-  ['responseLatencyMs', 'reply', (v) => `${(v / 1000).toFixed(1)} s`],
-  ['topicCoherence', 'coherence', (v) => v.toFixed(2)],
+const FEATURE: [string, [string, string], (v: number) => string][] = [
+  ['lexicalDiversity', ['vocabulary', '語彙'], (v) => v.toFixed(2)],
+  ['repairRate', ['self-corrections', '言い直し'], (v) => v.toFixed(1)],
+  ['responseLatencyMs', ['reply', '応答'], (v) => `${(v / 1000).toFixed(1)} ${t('s', '秒')}`],
+  ['topicCoherence', ['coherence', 'まとまり'], (v) => v.toFixed(2)],
 ];
 
 export function speechLine(features: Record<string, number | null>): string {
   return FEATURE.map(([key, label, show]) => {
     const v = features[key];
-    return `${label} ${v === null || v === undefined ? '—' : show(v)}`;
+    return `${t(...label)} ${v === null || v === undefined ? '—' : show(v)}`;
   }).join(' · ');
 }
 
-const CHANNEL: Record<string, string> = {
-  sms: 'text message',
-  email: 'email',
-  push: 'app alert',
-  voice: 'phone call',
+const CHANNEL: Record<string, [string, string]> = {
+  sms: ['text message', 'SMS'],
+  email: ['email', 'メール'],
+  push: ['app alert', 'アプリ通知'],
+  voice: ['phone call', '電話'],
 };
 
+const channelName = (c: string) => (CHANNEL[c] ? t(...CHANNEL[c]) : c);
+
 export function channelList(channels: string[]): string {
-  return channels.map((c) => CHANNEL[c] ?? c).join(', ');
+  return channels.map(channelName).join(t(', ', '、'));
 }
 
 export interface Delivery {
@@ -86,48 +92,52 @@ export interface Delivery {
   errorCode?: string | null;
 }
 
-const DELIVERY: Record<string, string> = {
-  queued: 'Sending',
-  sending: 'Sending',
-  sent: 'Sent',
-  ringing: 'Ringing',
-  delivered: 'Delivered',
-  answered: 'Answered',
-  undelivered: 'Not delivered',
-  failed: 'Not delivered',
-  no_answer: 'No answer',
-  busy: 'Line busy',
-  canceled: 'Canceled',
+const DELIVERY: Record<string, [string, string]> = {
+  queued: ['Sending', '送信中'],
+  sending: ['Sending', '送信中'],
+  sent: ['Sent', '送信済み'],
+  ringing: ['Ringing', '呼び出し中'],
+  delivered: ['Delivered', '配信済み'],
+  answered: ['Answered', '応答あり'],
+  undelivered: ['Not delivered', '未配信'],
+  failed: ['Not delivered', '未配信'],
+  no_answer: ['No answer', '応答なし'],
+  busy: ['Line busy', '話し中'],
+  canceled: ['Canceled', '取り消し'],
 };
 
 /** Twilio error codes staff are likely to see for texts to Japanese phones. */
-const DELIVERY_ERROR: Record<string, string> = {
-  '30003': 'phone unreachable',
-  '30004': 'blocked',
-  '30005': 'unknown number',
-  '30006': 'landline or unreachable carrier',
-  '30007': 'carrier blocked',
-  '30008': 'carrier error',
+const DELIVERY_ERROR: Record<string, [string, string]> = {
+  '30003': ['phone unreachable', '端末に届かない'],
+  '30004': ['blocked', '受信拒否'],
+  '30005': ['unknown number', '存在しない番号'],
+  '30006': ['landline or unreachable carrier', '固定電話か届かない通信会社'],
+  '30007': ['carrier blocked', '通信会社がブロック'],
+  '30008': ['carrier error', '通信会社のエラー'],
 };
 
 /** Without a provider report (email, app alerts, or before the carrier answers) the honest label is "Sent". */
 export function deliveryLabel(d: Delivery | null | undefined): string {
-  const label = (d?.status && DELIVERY[d.status]) || 'Sent';
+  const label = t(...((d?.status && DELIVERY[d.status]) || DELIVERY.sent!));
   if (!d?.errorCode) return label;
   const reason = DELIVERY_ERROR[d.errorCode];
-  return `${label} (${reason ? `${reason}, ` : ''}code ${d.errorCode})`;
+  return t(
+    `${label} (${reason ? `${reason[0]}, ` : ''}code ${d.errorCode})`,
+    `${label}（${reason ? `${reason[1]}、` : ''}コード ${d.errorCode}）`,
+  );
 }
 
 /** Family view: plain words, no error codes, and only reports that tell them something. */
 export function familyDeliveryList(deliveries: ({ channel: string } & Delivery)[]): string {
   return deliveries
     .map((d) => {
-      const name = CHANNEL[d.channel] ?? d.channel;
+      const name = channelName(d.channel);
       const label = d.status ? DELIVERY[d.status] : undefined;
-      return label && label !== 'Sent' && label !== 'Sending' ? `${name} (${label.toLowerCase()})` : name;
+      if (!label || label === DELIVERY.sent || label === DELIVERY.sending) return name;
+      return t(`${name} (${label[0].toLowerCase()})`, `${name}（${label[1]}）`);
     })
     .filter((v, i, all) => all.indexOf(v) === i)
-    .join(', ');
+    .join(t(', ', '、'));
 }
 
 /** Each topic arrives as its own capitalised phrase, so commas would leave capitals mid-sentence. */
@@ -161,8 +171,8 @@ export function audioAt(url: string, startMs: number | undefined): string {
 
 /** Numbered Kihon items as prose, because "item 23, 24 cannot be asked" reads as a single item. */
 export function itemList(ns: number[]): string {
-  if (ns.length === 1) return `item ${ns[0]}`;
-  return `items ${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`;
+  if (ns.length === 1) return t(`item ${ns[0]}`, `項目 ${ns[0]}`);
+  return t(`items ${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`, `項目 ${ns.join('・')}`);
 }
 
 export interface Instrument {
@@ -180,6 +190,13 @@ export interface Instrument {
  * nothing to wait for; one short of answers will be readable once the rotation gets there.
  */
 export function instrumentLine(i: Instrument): string {
+  if (getLang() === 'ja') {
+    const cutoff = i.cutoff === undefined ? 'カットオフ' : `カットオフ ${i.cutoff}`;
+    if (i.positive !== null) return `${i.score}（${cutoff}${i.positive ? '以上' : '未満'}）`;
+    if (i.askable !== undefined && i.askable < i.of)
+      return `全 ${i.of} 項目のうち電話で聞けるのは ${i.askable} 項目だけなので、Hachi はこの結果を出しません。回答 ${i.answered} 項目、得点 ${i.score}`;
+    return `${i.of} 項目中 ${i.answered} 項目に回答。まだ判定できません`;
+  }
   const cutoff = i.cutoff === undefined ? 'its cutoff' : `its cutoff of ${i.cutoff}`;
   if (i.positive !== null) return `${i.score}, ${i.positive ? 'at or above' : 'below'} ${cutoff}`;
   if (i.askable !== undefined && i.askable < i.of)

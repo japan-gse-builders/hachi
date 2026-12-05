@@ -1,5 +1,5 @@
 import { isValidTimeZone, MAX_CALL_MEDIA_RETENTION_DAYS, PRIVACY_NOTICE, URGENCIES } from '@hachi/core';
-import { RESIDENT_PORTRAITS } from '@hachi/store';
+import { RESIDENT_PORTRAITS, type ResidentPhoto } from '@hachi/store';
 import { z } from 'zod';
 
 const e164 = z
@@ -13,6 +13,26 @@ const shortText = (max: number) => z.string().trim().min(1).max(max);
 const hasSmsOrEmail = (c: { sms?: string | undefined; email?: string | undefined }) => Boolean(c.sms || c.email);
 
 const accountUid = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+
+/** Stored on the resident's record and sent with every queue item, so it has to stay small. */
+export const MAX_PHOTO_LENGTH = 200_000;
+const PHOTO_DATA_URL = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
+
+/** The declared type must match the file's own signature, so nothing else is passed off as a picture. */
+function isResidentPhoto(value: unknown): value is ResidentPhoto {
+  if (typeof value !== 'string' || value.length > MAX_PHOTO_LENGTH) return false;
+  const match = PHOTO_DATA_URL.exec(value);
+  if (!match) return false;
+  const head = Buffer.from(match[2]!.slice(0, 16), 'base64');
+  const ascii = (from: number, to: number) => head.subarray(from, to).toString('latin1');
+  switch (match[1]) {
+    case 'jpeg': return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+    case 'png': return head[0] === 0x89 && ascii(1, 4) === 'PNG';
+    default: return ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP';
+  }
+}
+
+const residentPhoto = z.custom<ResidentPhoto>(isResidentPhoto, 'Upload a JPEG, PNG or WebP picture under 150 KB');
 
 export const familyContactSchema = z
   .object({
@@ -39,7 +59,7 @@ const residentFields = {
   timeZone: z.string().refine(isValidTimeZone, 'Unknown time zone'),
   vulnerability: vulnerabilitySchema,
   householdNotes: z.string().trim().max(1000),
-  portrait: z.enum(RESIDENT_PORTRAITS),
+  portrait: z.union([z.enum(RESIDENT_PORTRAITS), residentPhoto]),
 };
 
 /**

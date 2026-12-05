@@ -1,5 +1,6 @@
 import { channelList, familyDeliveryList, formatWhen, minutes, topicList } from '../format';
 import { familyDate, familyDays, familyStatus, familyTime, familyToday, lastTalkedLevel, missedDays, nextCallLabel, todayCallNote } from '../glance';
+import { t } from '../i18n';
 import type { Severity } from '../signals';
 import type { FamilyDashboard } from '../types';
 import { LatestCall, TagList, TagTrends } from './FamilyGlance';
@@ -8,15 +9,15 @@ import { PhoneLink } from './PhoneLink';
 import { ResidentAvatar } from './ResidentAvatar';
 import { SeverityChip, SeverityMark } from './Signals';
 
-const TODAY: Record<NonNullable<FamilyDashboard['today']>['status'], { label: string; severity: Severity }> = {
-  talked: { label: 'Talked with Hachi', severity: 'good' },
-  before_call: { label: 'Scheduled for later today', severity: 'none' },
-  waiting: { label: 'No call recorded yet', severity: 'none' },
-  calling: { label: 'Call in progress', severity: 'none' },
-  missed: { label: 'Hachi called but could not get through', severity: 'soon' },
-  interrupted: { label: 'Hachi could not complete the call', severity: 'system' },
-  no_reply: { label: 'The call connected and Hachi heard no reply', severity: 'soon' },
-  paused: { label: 'No call scheduled today', severity: 'none' },
+const TODAY: Record<NonNullable<FamilyDashboard['today']>['status'], { label: [string, string]; severity: Severity }> = {
+  talked: { label: ['Talked with Hachi', 'Hachi とお話ししました'], severity: 'good' },
+  before_call: { label: ['Scheduled for later today', '今日このあと予定しています'], severity: 'none' },
+  waiting: { label: ['No call recorded yet', 'まだ電話の記録はありません'], severity: 'none' },
+  calling: { label: ['Call in progress', 'ただいま通話中です'], severity: 'none' },
+  missed: { label: ['Hachi called but could not get through', 'Hachi がお電話しましたが、つながりませんでした'], severity: 'soon' },
+  interrupted: { label: ['Hachi could not complete the call', 'Hachi は電話を最後まで終えられませんでした'], severity: 'system' },
+  no_reply: { label: ['The call connected and Hachi heard no reply', '電話はつながりましたが、お返事が聞こえませんでした'], severity: 'soon' },
+  paused: { label: ['No call scheduled today', '今日は電話の予定はありません'], severity: 'none' },
 };
 
 function TodayCard({ data, now }: { data: FamilyDashboard; now: Date }) {
@@ -31,33 +32,45 @@ function TodayCard({ data, now }: { data: FamilyDashboard; now: Date }) {
     <header className="card family-today">
       <div className="resident-heading family-heading">
         <ResidentAvatar id={resident.id} name={resident.name} portrait={resident.portrait} />
-        <h1 className="family-name"><span className="family-name-lead">Daily calls with</span> <span>{resident.name}</span></h1>
+        <h1 className="family-name">
+          {t(
+            <><span className="family-name-lead">Daily calls with</span> <span>{resident.name}</span></>,
+            <><span>{resident.name} さん</span> <span className="family-name-lead">の毎日の電話</span></>,
+          )}
+        </h1>
       </div>
       <div className="family-today-grid">
         <section className={`family-today-result sev-${level.severity}`} aria-labelledby="family-today-heading">
-          <h2 id="family-today-heading">Today&apos;s call</h2>
-          <p className="family-today-label"><SeverityMark severity={level.severity} />{level.label}</p>
+          <h2 id="family-today-heading">{t("Today's call", '今日の電話')}</h2>
+          <p className="family-today-label"><SeverityMark severity={level.severity} />{t(...level.label)}</p>
           {time && <p className="meta"><time dateTime={time}>{familyTime(new Date(time), timeZone)}</time></p>}
-          {today.status === 'waiting' && <p className="meta">Today&apos;s scheduled time has passed.</p>}
-          {hasAlert && <p className="meta">Hachi sent a family alert today.</p>}
+          {today.status === 'waiting' && <p className="meta">{t("Today's scheduled time has passed.", '今日の予定時刻は過ぎています。')}</p>}
+          {hasAlert && <p className="meta">{t('Hachi sent a family alert today.', '今日、Hachi からご家族へ通知をお送りしました。')}</p>}
         </section>
         <section className="family-next" aria-labelledby="family-next-heading">
-          <h2 id="family-next-heading">Next scheduled call</h2>
+          <h2 id="family-next-heading">{t('Next scheduled call', '次の電話の予定')}</h2>
           <p>{data.nextCallAt ? <time dateTime={data.nextCallAt}>{nextCallLabel(data.nextCallAt, now, timeZone)}</time> : nextCallLabel(null, now, timeZone)}</p>
         </section>
         <section className="family-contact" aria-labelledby="family-care-heading">
-          <h2 id="family-care-heading">Care team</h2>
+          <h2 id="family-care-heading">{t('Care team', 'ケアチーム')}</h2>
           {staff.name && <p className="meta">{staff.name}</p>}
           {(staff.phone || staff.email) ? (
             <div className="row">
-              {staff.phone && <PhoneLink className="button" phone={staff.phone}>Call the care team</PhoneLink>}
-              {staff.email && <a className={`button${staff.phone ? ' ghost' : ''}`} href={`mailto:${staff.email}`}>Email</a>}
+              {staff.phone && <PhoneLink className="button" phone={staff.phone}>{t('Call the care team', 'ケアチームに電話する')}</PhoneLink>}
+              {staff.email && <a className={`button${staff.phone ? ' ghost' : ''}`} href={`mailto:${staff.email}`}>{t('Email', 'メールする')}</a>}
             </div>
-          ) : <p>Contact details are unavailable.</p>}
+          ) : <p>{t('Contact details are unavailable.', 'ケアチームの連絡先を表示できません。')}</p>}
         </section>
       </div>
     </header>
   );
+}
+
+function callOutcome(c: FamilyDashboard['calls'][number]): string {
+  if (c.noReply) return t('Connected. Hachi heard no reply.', 'つながりましたが、お返事が聞こえませんでした。');
+  if (!c.connected) return t("Didn't get through", 'つながりませんでした');
+  if (c.durationSec === null) return t('Connected', 'つながりました');
+  return t(`Connected for ${minutes(c.durationSec)}`, `${minutes(c.durationSec)} お話ししました`);
 }
 
 export function FamilyDashboardView({ data, now }: { data: FamilyDashboard; now: Date }) {
@@ -78,7 +91,7 @@ export function FamilyDashboardView({ data, now }: { data: FamilyDashboard; now:
     <>
       <TodayCard data={data} now={now} />
       <details className="card disclosure family-disclosure">
-        <summary>Call history <span className="disclosure-peek">Last 14 days</span></summary>
+        <summary>{t('Call history', '電話の記録')} <span className="disclosure-peek">{t('Last 14 days', '直近 14 日間')}</span></summary>
         <div className="disclosure-body stack">
           {status && (
             <section className="family-recap stack stack-s">
@@ -91,21 +104,21 @@ export function FamilyDashboardView({ data, now }: { data: FamilyDashboard; now:
             <div className="family-col">
               {glance && <LatestCall latest={latest} now={now} shareMood={shareMood} notesPending={latestNotesPending} timeZone={timeZone} />}
               <section className="card stack" aria-labelledby="notes-heading">
-                <h2 id="notes-heading">Notes from each call</h2>
-                {data.calls.length === 0 ? <p className="meta">No calls yet.</p> : (
+                <h2 id="notes-heading">{t('Notes from each call', '毎回の電話のメモ')}</h2>
+                {data.calls.length === 0 ? <p className="meta">{t('No calls yet.', 'まだ電話はありません。')}</p> : (
                   <div className="calls">
                     {data.calls.map((c, i) => (
                       <article key={`${c.startedAt}-${i}`}>
                         <p className="meta">
-                          {formatWhen(c.startedAt, timeZone)} · {c.noReply ? 'Connected. Hachi heard no reply.' : c.connected ? `Connected${c.durationSec !== null ? ` for ${minutes(c.durationSec)}` : ''}` : "Didn't get through"}
+                          {formatWhen(c.startedAt, timeZone)} · {callOutcome(c)}
                         </p>
-                        {c.notesPending && <p className="meta">Hachi&apos;s notes on this call are still being prepared.</p>}
-                        <TagList tags={c.tags ?? []} label={`Topics from the call on ${formatWhen(c.startedAt, timeZone)}`} />
+                        {c.notesPending && <p className="meta">{t("Hachi's notes on this call are still being prepared.", 'この電話についての Hachi のメモは、まだ準備中です。')}</p>}
+                        <TagList tags={c.tags ?? []} label={t(`Topics from the call on ${formatWhen(c.startedAt, timeZone)}`, `${formatWhen(c.startedAt, timeZone)} の電話で出た話題`)} />
                         {c.summary && (
                           <>
-                            <p><strong>Health.</strong> {c.summary.health}</p>
-                            <p><strong>Meals.</strong> {c.summary.meals}</p>
-                            {c.summary.topics.length > 0 && <p><strong>Talked about.</strong> {topicList(c.summary.topics)}</p>}
+                            <p><strong>{t('Health.', '体調：')}</strong> {c.summary.health}</p>
+                            <p><strong>{t('Meals.', '食事：')}</strong> {c.summary.meals}</p>
+                            {c.summary.topics.length > 0 && <p><strong>{t('Talked about.', '話したこと：')}</strong> {topicList(c.summary.topics)}</p>}
                           </>
                         )}
                       </article>
@@ -126,15 +139,21 @@ export function FamilyDashboardView({ data, now }: { data: FamilyDashboard; now:
 
       {data.alerts.length > 0 && (
         <details className="card disclosure family-disclosure">
-          <summary>{data.receivesAlerts === false ? 'Alerts sent to the family contact' : 'Family alerts'} <span className="disclosure-peek">{data.alerts.length}</span></summary>
+          <summary>
+            {data.receivesAlerts === false ? t('Alerts sent to the family contact', 'ご家族の連絡先に送られた通知') : t('Family alerts', 'ご家族への通知')}{' '}
+            <span className="disclosure-peek">{data.alerts.length}</span>
+          </summary>
           <div className="disclosure-body">
             <ul className="family-alerts">
-              {data.alerts.map((a, i) => (
-                <li key={`${a.sentAt}-${i}`}>
-                  <span>{formatWhen(a.sentAt, timeZone)} · by {a.deliveries ? familyDeliveryList(a.deliveries) : channelList(a.channels)}</span>
-                  <SeverityChip spoken={false} severity={a.caseStatus === 'closed' ? 'good' : 'monitor'} label={`Care team: ${a.caseStatusLabel}`} />
-                </li>
-              ))}
+              {data.alerts.map((a, i) => {
+                const by = a.deliveries ? familyDeliveryList(a.deliveries) : channelList(a.channels);
+                return (
+                  <li key={`${a.sentAt}-${i}`}>
+                    <span>{formatWhen(a.sentAt, timeZone)} · {t(`by ${by}`, `${by}で送信`)}</span>
+                    <SeverityChip spoken={false} severity={a.caseStatus === 'closed' ? 'good' : 'monitor'} label={t(`Care team: ${a.caseStatusLabel}`, `ケアチーム：${a.caseStatusLabel}`)} />
+                  </li>
+                );
+              })}
             </ul>
           </div>
         </details>

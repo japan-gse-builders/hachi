@@ -4,6 +4,7 @@ import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { callProgressLine, isUnderWay, type CallProgress } from '../callNow';
 import { phoneDisplay } from '../format';
+import { t } from '../i18n';
 
 const POLL_MS = 3000;
 
@@ -58,7 +59,7 @@ export function CallNowButton({ residentId, name, phone, busyCallId }: { residen
         setCallId(other);
         setConfirming(false);
       } else {
-        setError(err instanceof Error ? err.message : 'Could not ask Hachi to call');
+        setError(err instanceof Error ? err.message : t('Could not ask Hachi to call', 'Hachi に電話を依頼できませんでした'));
       }
     } finally {
       setBusy(false);
@@ -67,7 +68,7 @@ export function CallNowButton({ residentId, name, phone, busyCallId }: { residen
 
   const underWay = progress ? isUnderWay(progress.status) : !!callId;
   if (current && !current.verified && !callId) {
-    return <p className="meta call-now">Calling from here starts once Hachi has verified your organization.</p>;
+    return <p className="meta call-now">{t('Calling from here starts once Hachi has verified your organization.', 'Hachi による事業所の確認が済むと、ここから電話をかけられるようになります。')}</p>;
   }
   return (
     <div className="stack call-now">
@@ -78,17 +79,20 @@ export function CallNowButton({ residentId, name, phone, busyCallId }: { residen
       )}
       {!underWay && !confirming && (
         <p>
-          <button className="ghost" type="button" onClick={() => { setError(''); setConfirming(true); }}>Call now</button>
+          <button className="ghost" type="button" onClick={() => { setError(''); setConfirming(true); }}>{t('Call now', '今すぐ電話')}</button>
         </p>
       )}
       {!underWay && confirming && (
         <div className="stack confirm notice">
           <p>
-            Call {name} on {phoneDisplay(phone)} now? Hachi will say the care team asked it to call. The call is recorded and checked like the daily call.
+            {t(
+              <>Call {name} on {phoneDisplay(phone)} now? Hachi will say the care team asked it to call. The call is recorded and checked like the daily call.</>,
+              <>今すぐ {name} さん（{phoneDisplay(phone)}）に電話しますか？Hachi はケアチームの依頼で電話したと伝えます。通話は毎日の電話と同じように録音・確認されます。</>,
+            )}
           </p>
           <div className="row">
-            <button type="button" disabled={busy} onClick={() => void call()}>{busy ? 'Asking…' : `Call ${name} now`}</button>
-            <button className="ghost" type="button" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
+            <button type="button" disabled={busy} onClick={() => void call()}>{busy ? t('Asking…', '依頼中…') : t(`Call ${name} now`, `${name} さんに今すぐ電話`)}</button>
+            <button className="ghost" type="button" disabled={busy} onClick={() => setConfirming(false)}>{t('Cancel', 'キャンセル')}</button>
           </div>
         </div>
       )}

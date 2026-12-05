@@ -1,3 +1,5 @@
+import { t } from './i18n';
+
 const base = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? '';
 
 /** The header that tells the API which organization a staff request acts for. */
@@ -50,7 +52,7 @@ async function request(path: string, token: string, init: RequestInit): Promise<
     if (res.status === 401 && body?.reason === 'session_revoked') window.dispatchEvent(new Event(SESSION_REVOKED_EVENT));
     if (acting && res.status === 403 && body?.reason && UNAVAILABLE.has(body.reason)) window.dispatchEvent(new Event(ORG_UNAVAILABLE_EVENT));
     const detail = body?.issues?.map((i) => i.message).join(' ') || body?.error;
-    throw new ApiError(detail || `Request failed (${res.status})`, res.status, body);
+    throw new ApiError(detail || t(`Request failed (${res.status})`, `リクエストに失敗しました（${res.status}）`), res.status, body);
   }
   return res;
 }

@@ -1,3 +1,5 @@
+import { getLang, t } from './i18n';
+
 export type OrgRole = 'owner' | 'admin' | 'member';
 
 export interface MembershipSummary {
@@ -92,13 +94,33 @@ export function atLeast(role: OrgRole | undefined | null, min: OrgRole): boolean
   return role ? RANK[role] >= RANK[min] : false;
 }
 
-export const ROLE_LABEL: Record<OrgRole, string> = { owner: 'Owner', admin: 'Admin', member: 'Member' };
-
-export const ROLE_MEANING: Record<OrgRole, string> = {
-  owner: 'Everything an admin can do, plus managing owners and billing.',
-  admin: 'Invites and manages staff, reassigns patients and edits their details, sees the activity log.',
-  member: 'Works with patients and the queue.',
+const ROLE_LABEL: Record<OrgRole, [string, string]> = {
+  owner: ['Owner', 'オーナー'],
+  admin: ['Admin', '管理者'],
+  member: ['Member', 'メンバー'],
 };
+
+export function roleLabel(role: OrgRole): string {
+  return t(...ROLE_LABEL[role]);
+}
+
+const ROLE_MEANING: Record<OrgRole, [string, string]> = {
+  owner: ['Everything an admin can do, plus managing owners and billing.', '管理者のすべての操作に加え、オーナーと請求を管理できます。'],
+  admin: [
+    'Invites and manages staff, reassigns patients and edits their details, sees the activity log.',
+    'スタッフの招待と管理、利用者の担当替えと情報の編集、操作履歴の閲覧ができます。',
+  ],
+  member: ['Works with patients and the queue.', '利用者と対応一覧を扱います。'],
+};
+
+export function roleMeaning(role: OrgRole): string {
+  return t(...ROLE_MEANING[role]);
+}
+
+/** A role from audit detail, which may be missing or one this version does not know. */
+function roleFrom(value: unknown): string | undefined {
+  return typeof value === 'string' && Object.hasOwn(ROLE_LABEL, value) ? roleLabel(value as OrgRole) : undefined;
+}
 
 /** Memberships the account can act for right now. */
 export function usableMemberships(all: MembershipSummary[]): MembershipSummary[] {
@@ -125,7 +147,73 @@ export function timeZoneOptions(current?: string): string[] {
   return [...new Set([...first, ...known])];
 }
 
-export const PLAN_LABEL: Record<'trial' | 'internal', string> = { trial: 'Trial', internal: 'Hachi internal' };
+const PLAN_LABEL: Record<'trial' | 'internal', [string, string]> = {
+  trial: ['Trial', 'トライアル'],
+  internal: ['Hachi internal', 'Hachi 社内'],
+};
+
+export function planLabel(plan: 'trial' | 'internal'): string {
+  return t(...PLAN_LABEL[plan]);
+}
+
+function describeAuditJa(e: AuditEntry, who: string, d: NonNullable<AuditEntry['detail']>): string {
+  const fields = String(d.fields ?? '').split(',').join('、');
+  const unassigned = d.residentsUnassigned ? `。利用者 ${d.residentsUnassigned} 人の担当者が未設定になりました` : '';
+  switch (e.action) {
+    case 'organization.created':
+      return `事業所「${who}」を作成しました`;
+    case 'organization.updated':
+      return `事業所の設定を変更しました（${fields}）`;
+    case 'organization.verified':
+      return '事業所を確認済みにしました。電話・通知・家族向け画面が有効になります';
+    case 'organization.unverified':
+      return '事業所の確認を取り消しました。電話・通知・家族向け画面は停止します';
+    case 'organization.demo_updated':
+      return d.demo
+        ? `デモ事業所に切り替えました。Hachi はテスト用の電話番号にのみ連絡します（${d.labels ?? `登録 ${d.destinations} 件`}）`
+        : 'デモモードを終了しました。Hachi は利用者の記録にある番号へ再び連絡します';
+    case 'member.joined':
+      return `${roleFrom(d.role) ?? 'メンバー'}として参加しました`;
+    case 'member.role_changed':
+      return `${who} の権限を${roleFrom(d.from) ?? d.from}から${roleFrom(d.to) ?? d.to}に変更しました`;
+    case 'member.disabled':
+      return `${who} のアクセスを停止しました`;
+    case 'member.enabled':
+      return `${who} のアクセスを再開しました`;
+    case 'member.removed':
+      return `${who} を削除しました${unassigned}`;
+    case 'member.left':
+      return `事業所を退出しました${unassigned}`;
+    case 'member.sessions_revoked':
+      return 'すべての端末でサインアウトしました';
+    case 'invitation.created':
+      return `${who} を${roleFrom(d.role) ?? 'メンバー'}として招待しました`;
+    case 'invitation.revoked':
+      return `${who} への招待を取り消しました`;
+    case 'invitation.declined':
+      return `${who} への招待を辞退しました`;
+    case 'resident.created':
+      return `${who} さんを登録しました`;
+    case 'resident.updated':
+      if (d.withdrawal === 'both') return `${who} さんの通話への同意と家族への共有を取り下げました`;
+      if (d.withdrawal === 'calls') return `${who} さんの通話への同意を取り下げました`;
+      if (d.withdrawal === 'family') return `${who} さんの家族への共有を取り下げました`;
+      return `${who} さんの情報を変更しました`;
+    case 'resident.owner_changed':
+      if (!d.to) return `${who} さんの担当を${d.fromName ? ` ${d.fromName} から` : ''}外しました`;
+      return `${who} さんの担当者を${d.fromName ? ` ${d.fromName} から` : ''} ${d.toName ?? '別のスタッフ'} に変更しました`;
+    case 'resident.family_access_granted':
+      return `${d.email ?? '家族のアカウント'} に ${who} さんの情報へのアクセスを許可しました`;
+    case 'resident.family_access_revoked':
+      return `${d.email ?? '家族のアカウント'} の ${who} さんの情報へのアクセスを削除しました`;
+    case 'resident.contact_request_decided':
+      return `${who} さん${d.by === 'family' ? 'のご家族' : ''}から依頼されたメッセージを${d.decision === 'approve' ? '承認' : '却下'}しました`;
+    case 'case.updated':
+      return `ケースを更新しました（${fields}）`;
+    default:
+      return e.action;
+  }
+}
 
 const FOLLOW_UP_STEP: Record<string, string> = { drafted: 'Drafted', redrafted: 'Drafted again', approved: 'Approved', discarded: 'Discarded' };
 
@@ -133,6 +221,7 @@ const FOLLOW_UP_STEP: Record<string, string> = { drafted: 'Drafted', redrafted: 
 export function describeAudit(e: AuditEntry): string {
   const who = e.target?.label ?? e.target?.id ?? '';
   const d = e.detail ?? {};
+  if (getLang() === 'ja') return describeAuditJa(e, who, d);
   switch (e.action) {
     case 'organization.created':
       return `Created the organization ${who}`;
@@ -147,9 +236,9 @@ export function describeAudit(e: AuditEntry): string {
         ? `Made this a demo organization: Hachi reaches only its test phones (${d.labels ?? `${d.destinations} registered`})`
         : 'Ended demo mode: Hachi reaches the numbers on patients’ records again';
     case 'member.joined':
-      return `Joined as ${ROLE_LABEL[d.role as OrgRole]?.toLowerCase() ?? 'member'}`;
+      return `Joined as ${roleFrom(d.role)?.toLowerCase() ?? 'member'}`;
     case 'member.role_changed':
-      return `Changed ${who} from ${ROLE_LABEL[d.from as OrgRole] ?? d.from} to ${ROLE_LABEL[d.to as OrgRole] ?? d.to}`;
+      return `Changed ${who} from ${roleFrom(d.from) ?? d.from} to ${roleFrom(d.to) ?? d.to}`;
     case 'member.disabled':
       return `Turned off access for ${who}`;
     case 'member.enabled':
@@ -161,7 +250,7 @@ export function describeAudit(e: AuditEntry): string {
     case 'member.sessions_revoked':
       return 'Signed out on every device';
     case 'invitation.created':
-      return `Invited ${who} as ${ROLE_LABEL[d.role as OrgRole]?.toLowerCase() ?? 'member'}`;
+      return `Invited ${who} as ${roleFrom(d.role)?.toLowerCase() ?? 'member'}`;
     case 'invitation.revoked':
       return `Withdrew the invitation for ${who}`;
     case 'invitation.declined':
@@ -194,7 +283,7 @@ export function describeAudit(e: AuditEntry): string {
 /** Names are chosen freely, so the address is shown too: anyone could call themselves the owner. */
 export function actorName(actor: AuditEntry['actor']): string {
   if (actor.name && actor.email) return `${actor.name} (${actor.email})`;
-  if (actor.uid === 'operator') return `Hachi support${actor.email ? ` (${actor.email})` : ''}`;
-  if (actor.uid === 'migration' && !actor.email) return 'Hachi (account migration)';
-  return actor.name ?? actor.email ?? 'Someone';
+  if (actor.uid === 'operator') return `${t('Hachi support', 'Hachi サポート')}${actor.email ? ` (${actor.email})` : ''}`;
+  if (actor.uid === 'migration' && !actor.email) return t('Hachi (account migration)', 'Hachi（アカウント移行）');
+  return actor.name ?? actor.email ?? t('Someone', '不明なユーザー');
 }

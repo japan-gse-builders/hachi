@@ -1,4 +1,5 @@
 import { channelList, deliveryLabel, eventLabel, formatWhen } from '../format';
+import { t } from '../i18n';
 import { PhoneLink } from './PhoneLink';
 import type { Severity } from '../signals';
 import type { CaseDetail } from '../types';
@@ -17,25 +18,31 @@ function deliverySeverity(n: Notification): Severity {
   return 'none';
 }
 
-const RECIPIENT: Record<string, string> = { staff: 'Staff', family: 'Family' };
+const RECIPIENT: Record<string, [string, string]> = { staff: ['Staff', 'スタッフ'], family: ['Family', 'ご家族'] };
 
 export function CaseNotifications({ notifications }: { notifications: Notification[] }) {
   return (
     <section className="card stack case-notifications" aria-labelledby="notifications-heading">
-      <h2 id="notifications-heading">Who was told</h2>
+      <h2 id="notifications-heading">{t('Who was told', '通知した相手')}</h2>
       {notifications.length === 0 ? (
-        <p className="meta">No notifications were sent for this case.</p>
+        <p className="meta">{t('No notifications were sent for this case.', 'このケースでは通知を送っていません。')}</p>
       ) : (
         <ul className="case-told">
-          {notifications.map((n, i) => (
-            <li key={i}>
-              <SeverityChip spoken={false} severity={deliverySeverity(n)} label={deliveryLabel(n.delivery)} />
-              <span>
-                <strong>{RECIPIENT[n.recipient] ?? n.recipient}</strong> by {channelList([n.channel])}
-                <span className="meta"> · {formatWhen(n.sentAt)} · {n.address}</span>
-              </span>
-            </li>
-          ))}
+          {notifications.map((n, i) => {
+            const recipient = RECIPIENT[n.recipient] ? t(...RECIPIENT[n.recipient]!) : n.recipient;
+            return (
+              <li key={i}>
+                <SeverityChip spoken={false} severity={deliverySeverity(n)} label={deliveryLabel(n.delivery)} />
+                <span>
+                  {t(
+                    <><strong>{recipient}</strong> by {channelList([n.channel])}</>,
+                    <><strong>{recipient}</strong>（{channelList([n.channel])}）</>,
+                  )}
+                  <span className="meta"> · {formatWhen(n.sentAt)} · {n.address}</span>
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
@@ -47,14 +54,14 @@ export function CaseAbout({ detail }: { detail: CaseDetail }) {
   const v = r.vulnerability;
   return (
     <section className="card stack case-about" aria-labelledby="about-heading">
-      <h2 id="about-heading">About this person</h2>
+      <h2 id="about-heading">{t('About this person', 'この方について')}</h2>
       <dl className="case-facts-list">
-        <div><dt>Household</dt><dd>{v.livesAlone ? 'Lives alone' : 'Lives with others'}{r.householdNotes ? ` · ${r.householdNotes}` : ''}</dd></div>
-        <div><dt>Support</dt><dd>{v.hasCloseSupporter ? 'Has a close supporter' : 'No close supporter recorded'}</dd></div>
-        <div><dt>Care needs</dt><dd>{v.needsCare ? 'Needs care' : 'No care needs recorded'}</dd></div>
-        <div><dt>Recorded conditions</dt><dd>{v.chronicConditions.join(', ') || 'None recorded'}</dd></div>
+        <div><dt>{t('Household', '世帯')}</dt><dd>{v.livesAlone ? t('Lives alone', '一人暮らし') : t('Lives with others', '同居者あり')}{r.householdNotes ? ` · ${r.householdNotes}` : ''}</dd></div>
+        <div><dt>{t('Support', '支援者')}</dt><dd>{v.hasCloseSupporter ? t('Has a close supporter', '身近な支援者あり') : t('No close supporter recorded', '身近な支援者の記録なし')}</dd></div>
+        <div><dt>{t('Care needs', '介護の必要性')}</dt><dd>{v.needsCare ? t('Needs care', '介護が必要') : t('No care needs recorded', '介護の必要性の記録なし')}</dd></div>
+        <div><dt>{t('Recorded conditions', '記録された持病')}</dt><dd>{v.chronicConditions.join(t(', ', '、')) || t('None recorded', '記録なし')}</dd></div>
         <div>
-          <dt>Assigned staff</dt>
+          <dt>{t('Assigned staff', '担当スタッフ')}</dt>
           <dd>
             {r.staff ? (
               <>
@@ -62,11 +69,11 @@ export function CaseAbout({ detail }: { detail: CaseDetail }) {
                 {r.staff.email && <> · <a href={`mailto:${r.staff.email}`}>{r.staff.email}</a></>}
               </>
             ) : (
-              'Not available'
+              t('Not available', '情報なし')
             )}
           </dd>
         </div>
-        <div><dt>Why Hachi ranked it here</dt><dd>{detail.case.reason}</dd></div>
+        <div><dt>{t('Why Hachi ranked it here', 'Hachi がこの順位にした理由')}</dt><dd>{detail.case.reason}</dd></div>
       </dl>
     </section>
   );
@@ -78,7 +85,7 @@ export function CaseHistory({ events, options = [] }: { events: CaseDetail['even
   const name = (v: string | number | null) => (typeof v === 'string' ? (options.find((o) => o.value === v)?.label ?? v) : String(v));
   return (
     <section className="card stack case-history" aria-labelledby="history-heading">
-      <h2 id="history-heading">History</h2>
+      <h2 id="history-heading">{t('History', '履歴')}</h2>
       <ol className="case-events">
         {events.map((event, i) => (
           <li key={i}>

@@ -1,3 +1,4 @@
+import { dateLocale, getLang, t } from './i18n';
 import type { ComparedAnswer, SpeechBaseline, SpeechPoint, SpeechStatus, UsualRange } from './types';
 
 type Method = 'audio' | 'transcript';
@@ -19,74 +20,77 @@ interface FeatureInfo {
   timing: boolean;
 }
 
-export const SPEECH_FEATURES: FeatureInfo[] = [
-  {
-    key: 'responseLatencyMs',
-    title: 'Time to answer',
-    meaning: 'Higher means slower to answer',
-    unit: 'seconds',
-    scale: 0.001,
-    suffix: ' s',
-    show: (v) => `${(v / 1000).toFixed(1)} s`,
-    higher: 'slower than usual',
-    lower: 'quicker than usual',
-    timing: true,
-  },
-  {
-    key: 'repairRate',
-    title: 'Stops and restarts',
-    meaning: 'Higher means more stops and restarts',
-    unit: 'per 100 words',
-    scale: 1,
-    suffix: '',
-    show: (v) => `${v.toFixed(1)} per 100 words`,
-    higher: 'more than usual',
-    lower: 'fewer than usual',
-    timing: true,
-  },
-  {
-    key: 'lexicalDiversity',
-    title: 'Word variety',
-    meaning: 'Higher means more varied words',
-    unit: '% of words not repeated',
-    scale: 100,
-    suffix: '%',
-    show: (v) => `${Math.round(v * 100)}% of words not repeated`,
-    higher: 'more varied than usual',
-    lower: 'less varied than usual',
-    timing: false,
-  },
-  {
-    key: 'topicCoherence',
-    title: 'Staying on topic',
-    meaning: 'Higher means staying on topic more',
-    unit: 'out of 100',
-    scale: 100,
-    suffix: '',
-    show: (v) => `${Math.round(v * 100)} out of 100`,
-    higher: 'more on topic than usual',
-    lower: 'less on topic than usual',
-    timing: false,
-  },
-];
+/** The four measures in their display order, worded in the current language. */
+export function speechFeatures(): FeatureInfo[] {
+  return [
+    {
+      key: 'responseLatencyMs',
+      title: t('Time to answer', '答えるまでの時間'),
+      meaning: t('Higher means slower to answer', '高いほど答えるのに時間がかかっています'),
+      unit: t('seconds', '秒'),
+      scale: 0.001,
+      suffix: t(' s', ' 秒'),
+      show: (v) => `${(v / 1000).toFixed(1)} ${t('s', '秒')}`,
+      higher: t('slower than usual', 'いつもより遅め'),
+      lower: t('quicker than usual', 'いつもより速め'),
+      timing: true,
+    },
+    {
+      key: 'repairRate',
+      title: t('Stops and restarts', '言いよどみ・言い直し'),
+      meaning: t('Higher means more stops and restarts', '高いほど言いよどみや言い直しが多いです'),
+      unit: t('per 100 words', '100 語あたりの回数'),
+      scale: 1,
+      suffix: '',
+      show: (v) => t(`${v.toFixed(1)} per 100 words`, `${v.toFixed(1)} 回（100 語あたり）`),
+      higher: t('more than usual', 'いつもより多め'),
+      lower: t('fewer than usual', 'いつもより少なめ'),
+      timing: true,
+    },
+    {
+      key: 'lexicalDiversity',
+      title: t('Word variety', '言葉の多様さ'),
+      meaning: t('Higher means more varied words', '高いほど多様な言葉を使っています'),
+      unit: t('% of words not repeated', '繰り返しのない語の割合（%）'),
+      scale: 100,
+      suffix: '%',
+      show: (v) => t(`${Math.round(v * 100)}% of words not repeated`, `${Math.round(v * 100)}%（繰り返しのない語の割合）`),
+      higher: t('more varied than usual', 'いつもより多彩'),
+      lower: t('less varied than usual', 'いつもより単調'),
+      timing: false,
+    },
+    {
+      key: 'topicCoherence',
+      title: t('Staying on topic', '話のまとまり'),
+      meaning: t('Higher means staying on topic more', '高いほど話題に沿って話しています'),
+      unit: t('out of 100', '100 点満点'),
+      scale: 100,
+      suffix: '',
+      show: (v) => t(`${Math.round(v * 100)} out of 100`, `${Math.round(v * 100)} 点（100 点満点）`),
+      higher: t('more on topic than usual', 'いつもより話がまとまっている状態'),
+      lower: t('less on topic than usual', 'いつもより話がそれがち'),
+      timing: false,
+    },
+  ];
+}
 
 /** As the analyzer's MIN_BASELINE_CALLS: the usual range needs this many usable calls from the first 4 weeks. */
 export const USUAL_RANGE_CALLS = 8;
 
-const EXCLUSION: Record<string, string> = {
-  temporary_condition: 'temporary condition such as a cold',
-  too_little_speech: 'too little speech',
-  poor_audio: 'poor line',
-  background_noise: 'background noise',
+const EXCLUSION: Record<string, [string, string]> = {
+  temporary_condition: ['temporary condition such as a cold', '風邪など一時的な体調不良'],
+  too_little_speech: ['too little speech', '発話が少なすぎる'],
+  poor_audio: ['poor line', '回線の音質が悪い'],
+  background_noise: ['background noise', '周囲の雑音'],
 };
 
 export function exclusionLabel(reasons: string[] | undefined): string {
-  return (reasons ?? []).map((r) => EXCLUSION[r] ?? r.replace(/_/g, ' ')).join(', ') || 'not usable';
+  return (reasons ?? []).map((r) => (EXCLUSION[r] ? t(...EXCLUSION[r]) : r.replace(/_/g, ' '))).join(t(', ', '、')) || t('not usable', '使用できない');
 }
 
 /** The value in axis units, for tables: "2.4 s", "62%". */
 export function shortValue(key: string, v: number): string {
-  const f = SPEECH_FEATURES.find((x) => x.key === key);
+  const f = speechFeatures().find((x) => x.key === key);
   if (!f) return String(v);
   return `${(v * f.scale).toFixed(f.scale === 100 ? 0 : 1)}${f.suffix}`;
 }
@@ -116,12 +120,12 @@ export interface ChangeView {
 
 /** F02: how the recent average of one measure moved against the usual average. */
 export function describeChange(c: { feature: string; baselineMean: number; recentMean: number }): ChangeView {
-  const info = SPEECH_FEATURES.find((f) => f.key === c.feature);
+  const info = speechFeatures().find((f) => f.key === c.feature);
   const concernWhen = CONCERN_WHEN[c.feature];
-  if (!info || !concernWhen) return { tone: 'unknown', arrow: c.recentMean > c.baselineMean ? '↑' : c.recentMean < c.baselineMean ? '↓' : '→', words: 'changed', percent: '' };
+  if (!info || !concernWhen) return { tone: 'unknown', arrow: c.recentMean > c.baselineMean ? '↑' : c.recentMean < c.baselineMean ? '↓' : '→', words: t('changed', '変化あり'), percent: '' };
   const diff = c.recentMean - c.baselineMean;
   const ratio = c.baselineMean === 0 ? (diff === 0 ? 0 : Infinity) : diff / Math.abs(c.baselineMean);
-  if (Math.abs(ratio) < SAME_WITHIN) return { tone: 'same', arrow: '→', words: 'about the same as usual', percent: '' };
+  if (Math.abs(ratio) < SAME_WITHIN) return { tone: 'same', arrow: '→', words: t('about the same as usual', 'いつもとほぼ同じ'), percent: '' };
   const up = diff > 0;
   const percent = Number.isFinite(ratio) ? `${up ? '+' : '−'}${Math.round(Math.abs(ratio) * 100)}%` : '';
   return {
@@ -137,17 +141,17 @@ export function answerTimeChange(usualMs: number | null | undefined, recentMs: n
   if (typeof usualMs !== 'number' || typeof recentMs !== 'number') return null;
   const diff = recentMs - usualMs;
   if (Math.abs(diff) < 500) return null;
-  const secs = `${(Math.abs(diff) / 1000).toFixed(1)} s`;
+  const secs = (Math.abs(diff) / 1000).toFixed(1);
   return diff > 0
-    ? { tone: 'concern', text: `${secs} slower than the usual answer` }
-    : { tone: 'better', text: `${secs} quicker than the usual answer` };
+    ? { tone: 'concern', text: t(`${secs} s slower than the usual answer`, `いつもの回答より ${secs} 秒遅い`) }
+    : { tone: 'better', text: t(`${secs} s quicker than the usual answer`, `いつもの回答より ${secs} 秒速い`) };
 }
 
-const REPAIR_KIND: Record<NonNullable<ComparedAnswer['repairs']>[number]['kind'], string> = {
-  filler: 'filler',
-  repetition: 'repeated word',
-  false_start: 'false start',
-  correction: 'correction',
+const REPAIR_KIND: Record<NonNullable<ComparedAnswer['repairs']>[number]['kind'], [string, string]> = {
+  filler: ['filler', 'つなぎ言葉'],
+  repetition: ['repeated word', '繰り返し'],
+  false_start: ['false start', '言い出しのやり直し'],
+  correction: ['correction', '言い直し'],
 };
 
 /**
@@ -158,13 +162,15 @@ export function answerRepairs(repairs: ComparedAnswer['repairs']): { count: stri
   if (!repairs) return null;
   const n = repairs.length;
   return {
-    count: n === 0 ? 'No stops or restarts heard' : `${n} ${n === 1 ? 'stop or restart' : 'stops and restarts'} heard`,
-    heard: repairs.map((r) => `“${r.quote}” (${REPAIR_KIND[r.kind]})`),
+    count: n === 0
+      ? t('No stops or restarts heard', '言いよどみ・言い直しはありませんでした')
+      : t(`${n} ${n === 1 ? 'stop or restart' : 'stops and restarts'} heard`, `言いよどみ・言い直しが ${n} 回ありました`),
+    heard: repairs.map((r) => t(`“${r.quote}” (${t(...REPAIR_KIND[r.kind])})`, `「${r.quote}」（${t(...REPAIR_KIND[r.kind])}）`)),
   };
 }
 
 export function formatDay(iso: string): string {
-  return new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Tokyo', day: 'numeric', month: 'short' }).format(new Date(iso));
+  return new Intl.DateTimeFormat(dateLocale(), { timeZone: 'Asia/Tokyo', day: 'numeric', month: 'short' }).format(new Date(iso));
 }
 
 export type Side = 'above' | 'below' | null;
@@ -234,8 +240,8 @@ const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function rangeOf(f: FeatureInfo, range: UsualRange | null): string {
   if (!range) return '';
-  const low = f.show(range.low).replace(/ .*$/, '');
-  return `${low} to ${f.show(range.high)}`;
+  const low = f.show(range.low).match(/^-?[\d.]+%?/)?.[0] ?? f.show(range.low);
+  return t(`${low} to ${f.show(range.high)}`, `${low}〜${f.show(range.high)}`);
 }
 
 function streakOf(counted: ChartPoint[]): number {
@@ -254,40 +260,53 @@ function statusOf(range: UsualRange | null, counted: ChartPoint[], streak: numbe
 }
 
 function headlineOf(f: FeatureInfo, status: SpeechStatus, counted: ChartPoint[], streak: number): string {
-  if (status === 'no_baseline') return 'No usual range yet.';
-  if (status === 'insufficient_recent') return 'No counted calls yet.';
-  if (status === 'usual') return 'Within the usual range in the latest call.';
+  if (status === 'no_baseline') return t('No usual range yet.', 'いつもの範囲はまだありません。');
+  if (status === 'insufficient_recent') return t('No counted calls yet.', '比較に使える通話はまだありません。');
+  if (status === 'usual') return t('Within the usual range in the latest call.', '直近の通話ではいつもの範囲内でした。');
   const latest = counted.at(-1)!;
   const words = capital(latest.side === 'above' ? f.higher : f.lower);
-  if (streak === 1) return `${words} in the latest call.`;
-  return `${words} for the last ${streak} calls, since ${formatDay(counted[counted.length - streak]!.at)}.`;
+  if (streak === 1) return t(`${words} in the latest call.`, `直近の通話で${words}でした。`);
+  const since = formatDay(counted[counted.length - streak]!.at);
+  return t(`${words} for the last ${streak} calls, since ${since}.`, `${since}から直近 ${streak} 回の通話で${words}でした。`);
 }
 
 function describe(f: FeatureInfo, points: ChartPoint[], range: UsualRange | null, otherMethod: number, streak: number): string {
   const counted = points.filter((p) => p.counted);
   const excluded = points.length - counted.length;
+  const ja = getLang() === 'ja';
   const parts: string[] = [];
-  if (range) parts.push(`Usual range ${rangeOf(f, range)}.`);
-  else parts.push('No usual range yet: it is set from the first 4 weeks of calls.');
+  if (range) parts.push(t(`Usual range ${rangeOf(f, range)}.`, `いつもの範囲は ${rangeOf(f, range)} です。`));
+  else parts.push(t('No usual range yet: it is set from the first 4 weeks of calls.', 'いつもの範囲はまだありません。最初の 4 週間の通話から決まります。'));
   const latest = counted.at(-1);
-  if (!latest) parts.push('No counted calls yet.');
+  if (!latest) parts.push(t('No counted calls yet.', '比較に使える通話はまだありません。'));
   else {
-    parts.push(`Latest ${latest.shown} on ${formatDay(latest.at)}${latest.note ? `, ${latest.note}` : ''}.`);
+    parts.push(
+      t(
+        `Latest ${latest.shown} on ${formatDay(latest.at)}${latest.note ? `, ${latest.note}` : ''}.`,
+        `直近は ${formatDay(latest.at)} の ${latest.shown}${latest.note ? `（${latest.note}）` : ''}です。`,
+      ),
+    );
     if (range) {
       const recent = counted.slice(-RECENT);
       const outside = recent.filter((p) => p.side).length;
-      if (streak > 1) parts.push(`Outside the usual range for the last ${streak} calls, since ${formatDay(counted[counted.length - streak]!.at)}.`);
-      else if (outside > 0 && !(streak === 1 && outside === 1)) parts.push(`Outside the usual range in ${outside} of the last ${plural(recent.length, 'call')}.`);
+      if (streak > 1) {
+        const since = formatDay(counted[counted.length - streak]!.at);
+        parts.push(t(`Outside the usual range for the last ${streak} calls, since ${since}.`, `${since}から直近 ${streak} 回の通話がいつもの範囲外です。`));
+      } else if (outside > 0 && !(streak === 1 && outside === 1)) {
+        parts.push(
+          t(`Outside the usual range in ${outside} of the last ${plural(recent.length, 'call')}.`, `直近 ${recent.length} 回のうち ${outside} 回の通話がいつもの範囲外です。`),
+        );
+      }
     }
   }
-  if (excluded) parts.push(`${plural(excluded, 'call')} not counted (shown hollow).`);
-  if (otherMethod) parts.push(`${plural(otherMethod, 'call')} measured a different way not shown.`);
-  return parts.join(' ');
+  if (excluded) parts.push(t(`${plural(excluded, 'call')} not counted (shown hollow).`, `${excluded} 回の通話は対象外です（白抜きで表示）。`));
+  if (otherMethod) parts.push(t(`${plural(otherMethod, 'call')} measured a different way not shown.`, `別の方法で測った ${otherMethod} 回の通話は表示していません。`));
+  return parts.join(ja ? '' : ' ');
 }
 
 export function speechCharts(trend: SpeechPoint[], baseline: SpeechBaseline | null | undefined): FeatureChart[] {
   const b = baseline ?? null;
-  return SPEECH_FEATURES.map((f) => {
+  return speechFeatures().map((f) => {
     const method = chooseMethod(f, trend, b);
     const range = b?.ranges[f.key]?.[method] ?? null;
     let otherMethod = 0;
@@ -301,9 +320,18 @@ export function speechCharts(trend: SpeechPoint[], baseline: SpeechBaseline | nu
       }
       const counted = p.usable !== false;
       const side = counted ? sideOf(v, range) : null;
-      const note = !counted ? `not counted: ${exclusionLabel(p.exclusionReasons)}` : side ? (side === 'above' ? f.higher : f.lower) : range ? 'within the usual range' : '';
+      const note = !counted
+        ? t(`not counted: ${exclusionLabel(p.exclusionReasons)}`, `対象外：${exclusionLabel(p.exclusionReasons)}`)
+        : side
+          ? side === 'above'
+            ? f.higher
+            : f.lower
+          : range
+            ? t('within the usual range', 'いつもの範囲内')
+            : '';
       const shown = f.show(v);
-      points.push({ callId: p.callId, at: p.at, value: v, counted, side, shown, note, label: `${formatDay(p.at)}: ${shown}${note ? `, ${note}` : ''}` });
+      const label = t(`${formatDay(p.at)}: ${shown}${note ? `, ${note}` : ''}`, `${formatDay(p.at)}：${shown}${note ? `、${note}` : ''}`);
+      points.push({ callId: p.callId, at: p.at, value: v, counted, side, shown, note, label });
     }
     const counted = points.filter((p) => p.counted);
     const streak = streakOf(counted);
@@ -436,14 +464,14 @@ export function dateLabelIndexes(xs: readonly number[], plotWidth: number): numb
  * value up on round ticks in the measure's own unit, and a touch column per call.
  */
 export function plotChart(chart: FeatureChart, width: number, height: number): Plot {
-  const f = SPEECH_FEATURES.find((x) => x.key === chart.key)!;
+  const f = speechFeatures().find((x) => x.key === chart.key)!;
   const top = 10;
   const bottom = height - 28;
   const values = chart.points.map((p) => p.value * f.scale);
   if (chart.range) values.push(chart.range.low * f.scale, chart.range.high * f.scale);
   const ticks = niceTicks(Math.min(...values), Math.max(...values), Math.floor((bottom - top) / Y_TICK_PX) + 1);
   const step = ticks.length > 1 ? ticks[1]! - ticks[0]! : 1;
-  const labels = ticks.map((t) => `${t.toFixed(decimals(step))}${f.suffix}`);
+  const labels = ticks.map((tick) => `${tick.toFixed(decimals(step))}${f.suffix}`);
   const left = Math.ceil(Math.max(...labels.map((l) => l.length)) * FONT_PX * 0.6) + 12;
   const right = width - 12;
   const lo = ticks[0]!;
@@ -469,7 +497,7 @@ export function plotChart(chart: FeatureChart, width: number, height: number): P
     right,
     top,
     bottom,
-    yTicks: ticks.map((t, i) => ({ y: r(y(t / f.scale)), label: labels[i]! })),
+    yTicks: ticks.map((tick, i) => ({ y: r(y(tick / f.scale)), label: labels[i]! })),
     xTicks: dated.map((i, k) => ({
       x: xs[i]!,
       label: formatDay(chart.points[i]!.at),

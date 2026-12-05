@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import { t } from '../i18n';
 import { sortUnreached } from '../queue';
 import { reachLevel, worstSeverity } from '../signals';
 import type { IncompleteAnalyses, UnreachedResident } from '../types';
@@ -12,10 +13,10 @@ export function QueueUnreached({ unreached, now }: { unreached: { items: Unreach
   return (
     <section className={`card queue-notice queue-stripe sev-${worstSeverity(levels.map((l) => l.severity))}`} aria-labelledby="unreached-heading">
       <h2 id="unreached-heading" className="queue-notice-title">
-        Missed check-ins <span className="queue-count-pill">{items.length}<span className="sr-only"> {items.length === 1 ? 'patient' : 'patients'}</span></span>
+        {t('Missed check-ins', 'つながらなかった電話')} <span className="queue-count-pill">{items.length}<span className="sr-only"> {t(items.length === 1 ? 'patient' : 'patients', '人')}</span></span>
       </h2>
       {unreached.note && <p className="meta">{unreached.note}</p>}
-      <ul className="queue-unreached" aria-label="Patients nobody has spoken to">
+      <ul className="queue-unreached" aria-label={t('Patients nobody has spoken to', 'まだ誰とも話せていない利用者')}>
         {items.map((u, i) => (
           <li key={`${u.residentId}-${u.localDate}`} className={levels[i]!.severity === 'emergency' ? 'is-escalated' : undefined}>
             <p className="queue-unreached-who">
@@ -47,7 +48,7 @@ export function QueueUnchecked({ incomplete }: { incomplete: IncompleteAnalyses 
       <details className="disclosure queue-notice-fold">
         <summary>
           <h2 id="unchecked-heading" className="queue-notice-title">
-            Not fully checked <span className="queue-count-pill">{n}<span className="sr-only"> {n === 1 ? 'call' : 'calls'}</span></span>
+            {t('Not fully checked', '確認未完了')} <span className="queue-count-pill">{n}<span className="sr-only"> {t(n === 1 ? 'call' : 'calls', '件の通話')}</span></span>
           </h2>
         </summary>
         <div className="disclosure-body stack">

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useAccount } from './account';
 import { api } from './api';
 import { useAuth } from './auth';
+import { t } from './i18n';
 
 /** A test phone a demo organization may ring, as `GET /api/demo-destinations` lists it: the number masked. */
 export interface DemoDestinationOption {
@@ -26,9 +27,9 @@ export function useDemoDestinations(): { demo: boolean; destinations: DemoDestin
     if (!demo) return;
     let live = true;
     void token()
-      .then((t) => api<{ destinations: DemoDestinationOption[] }>('/api/demo-destinations', t))
+      .then((tok) => api<{ destinations: DemoDestinationOption[] }>('/api/demo-destinations', tok))
       .then((res) => live && setDestinations(res.destinations))
-      .catch((err: unknown) => live && setError(err instanceof Error ? err.message : 'Could not load the test phones'));
+      .catch((err: unknown) => live && setError(err instanceof Error ? err.message : t('Could not load the test phones', 'テスト用電話を読み込めませんでした')));
     return () => {
       live = false;
     };

@@ -58,7 +58,7 @@ export function SpeechCompareCard({ residentId, comparison, name = 'them' }: { r
       } catch (err) {
         if (abort.signal.aborted) return;
         setError(err instanceof ApiError && err.reason === 'media_expired'
-          ? `${expiredMediaLabel} The answer from ${formatDay(a.at)} can no longer be played.`
+          ? `${expiredMediaLabel()} The answer from ${formatDay(a.at)} can no longer be played.`
           : `Could not load the answer from ${formatDay(a.at)}. ${err instanceof Error ? err.message : ''}`.trim());
         return;
       } finally {

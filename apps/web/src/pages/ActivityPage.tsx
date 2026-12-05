@@ -5,6 +5,7 @@ import { useAuth } from '../auth';
 import { LoadError, Loading } from '../components/States';
 import { TeamNav } from '../components/TeamNav';
 import { formatWhen } from '../format';
+import { t } from '../i18n';
 import { actorName, atLeast, describeAudit, type AuditEntry } from '../orgs';
 import { useDocumentTitle } from '../title';
 
@@ -12,7 +13,7 @@ type Page = { entries: AuditEntry[]; next: string | null };
 
 /** Who did what in this organization, newest first. For admins: it names people and residents. */
 export function ActivityPage() {
-  useDocumentTitle('Activity');
+  useDocumentTitle(t('Activity', '操作履歴'));
   const { token } = useAuth();
   const { current } = useAccount();
   const allowed = atLeast(current?.role, 'admin');
@@ -30,7 +31,7 @@ export function ActivityPage() {
         setNext(page.next);
         setError('');
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Could not load the activity');
+        setError(err instanceof Error ? err.message : t('Could not load the activity', '操作履歴を読み込めませんでした'));
       } finally {
         setBusy(false);
       }
@@ -46,18 +47,21 @@ export function ActivityPage() {
     <div className="stack page">
       <header className="page-header">
         <div>
-          <h1>Activity</h1>
-          <p className="meta">Changes to members, settings, patients and cases in {current?.orgName ?? 'this organization'}.</p>
+          <h1>{t('Activity', '操作履歴')}</h1>
+          <p className="meta">{t(
+            `Changes to members, settings, patients and cases in ${current?.orgName ?? 'this organization'}.`,
+            `${current?.orgName ?? 'この事業所'}でのメンバー・設定・利用者・ケースの変更履歴です。`,
+          )}</p>
         </div>
       </header>
       <TeamNav />
-      {!allowed && <p className="card">Only admins can see the activity log.</p>}
+      {!allowed && <p className="card">{t('Only admins can see the activity log.', '操作履歴は管理者のみ閲覧できます。')}</p>}
       {allowed && error && <LoadError message={error} onRetry={() => void load()} />}
-      {allowed && !entries && !error && <Loading label="Loading activity…" />}
+      {allowed && !entries && !error && <Loading label={t('Loading activity…', '操作履歴を読み込み中…')} />}
       {entries && (
-        <section className="card stack" aria-label="Activity">
+        <section className="card stack" aria-label={t('Activity', '操作履歴')}>
           {entries.length === 0 ? (
-            <p className="meta">Nothing yet.</p>
+            <p className="meta">{t('Nothing yet.', 'まだ履歴はありません。')}</p>
           ) : (
             <ol className="activity-list">
               {entries.map((e) => (
@@ -70,7 +74,7 @@ export function ActivityPage() {
           )}
           {next && (
             <p>
-              <button type="button" className="ghost" disabled={busy} onClick={() => void load(next)}>{busy ? 'Loading…' : 'Show older'}</button>
+              <button type="button" className="ghost" disabled={busy} onClick={() => void load(next)}>{busy ? t('Loading…', '読み込み中…') : t('Show older', 'さらに表示')}</button>
             </p>
           )}
         </section>

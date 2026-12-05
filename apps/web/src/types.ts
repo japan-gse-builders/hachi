@@ -435,10 +435,14 @@ export interface FamilyDashboard {
   receivesAlerts?: boolean;
 }
 
-/** The illustration beside a resident's name (`PORTRAITS`); without one their initials are shown. */
-export type Portrait =
+/** An illustration staff can choose (`PORTRAITS`). */
+export type Illustration =
   | 'grandmother-1' | 'grandmother-2' | 'grandmother-3' | 'grandmother-4' | 'grandmother-5'
   | 'grandfather-1' | 'grandfather-2' | 'grandfather-3' | 'grandfather-4' | 'grandfather-5';
+/** An uploaded photo, as a data URL. */
+export type Photo = `data:image/${string}`;
+/** The picture beside a resident's name; without one their initials are shown. */
+export type Portrait = Illustration | Photo;
 
 export interface Resident {
   id: string;

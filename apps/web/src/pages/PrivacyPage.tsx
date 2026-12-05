@@ -1,15 +1,17 @@
 import { Link } from 'react-router';
-import { PRIVACY_NOTICE } from '../privacy';
+import { t } from '../i18n';
+import { privacyNotice } from '../privacy';
 import { PrivacyNotice } from '../components/PrivacyNotice';
 import { useDocumentTitle } from '../title';
 
 export function PrivacyPage() {
-  useDocumentTitle(PRIVACY_NOTICE.title);
+  const { title } = privacyNotice();
+  useDocumentTitle(title);
   return (
     <article className="card stack narrow centered">
-      <h1>{PRIVACY_NOTICE.title}</h1>
+      <h1>{title}</h1>
       <PrivacyNotice />
-      <p className="back-link"><Link to="/"><span aria-hidden="true">← </span>Return to Hachi</Link></p>
+      <p className="back-link"><Link to="/"><span aria-hidden="true">← </span>{t('Return to Hachi', 'Hachi に戻る')}</Link></p>
     </article>
   );
 }

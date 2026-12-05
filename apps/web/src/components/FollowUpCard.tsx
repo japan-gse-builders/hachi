@@ -159,7 +159,7 @@ function FollowUpEntry({ residentId, f, busy, run }: { residentId: string; f: Fo
           <p>{r.text}</p>
           {r.quote && <p className="line-clamp">“{r.quote}”</p>}
           {r.media.expired || isMediaExpired(r.media, new Date()) ? (
-            r.callId && <p className="meta">{expiredMediaLabel}</p>
+            r.callId && <p className="meta">{expiredMediaLabel()}</p>
           ) : (
             r.recordingAvailable && r.callId && <RecordingPlayer residentId={residentId} callId={r.callId} startMs={answerStartMs(r.startMs)} />
           )}

@@ -56,7 +56,7 @@ import {
   type Turn,
   type WellbeingTagId,
 } from '@hachi/core';
-import { callMediaState, lonelinessFor, type CallRecord, type CallWellbeing, type CaseEvent, type Resident, type ResidentPortrait, type StoredCase } from '@hachi/store';
+import { callMediaState, lonelinessFor, type CallRecord, type CallWellbeing, type CaseEvent, type Resident, type StoredCase } from '@hachi/store';
 
 import { followUpAvailability, followUpView } from './followUps.js';
 
@@ -69,7 +69,7 @@ export interface QueueItem {
   caseId: string;
   residentId: string;
   residentName: string;
-  residentPortrait: ResidentPortrait | null;
+  residentPortrait: Resident['portrait'] | null;
   rule: string;
   urgency: string;
   urgencyLabel: string;

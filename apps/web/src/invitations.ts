@@ -1,5 +1,6 @@
 import { sendSignInLinkToEmail, type Auth } from 'firebase/auth';
 import { api } from './api';
+import { t } from './i18n';
 import type { OrgInvitation } from './orgs';
 
 type SavedInvitation = Pick<OrgInvitation, 'id' | 'email' | 'role' | 'expiresAt'>;
@@ -16,15 +17,25 @@ export async function sendInvitationLink(auth: Auth, email: string, origin: stri
 export function invitationEmailError(error: unknown): string {
   const code = (error as { code?: string } | null)?.code;
   if (code === 'auth/too-many-requests' || code === 'auth/quota-exceeded') {
-    return 'The email service has reached its sending limit. Try again later.';
+    return t('The email service has reached its sending limit. Try again later.', 'メールの送信上限に達しました。しばらくしてから再試行してください。');
   }
-  if (code === 'auth/operation-not-allowed') return 'Email sign-in is not enabled. Ask the Hachi project owner to enable it.';
+  if (code === 'auth/operation-not-allowed') {
+    return t('Email sign-in is not enabled. Ask the Hachi project owner to enable it.', 'メールでのサインインが有効になっていません。Hachi のプロジェクト管理者に有効化を依頼してください。');
+  }
   if (code === 'auth/unauthorized-continue-uri' || code === 'auth/invalid-continue-uri') {
-    return 'This website is not configured for sign-in emails. Ask the Hachi project owner to check its sign-in settings.';
+    return t(
+      'This website is not configured for sign-in emails. Ask the Hachi project owner to check its sign-in settings.',
+      'このサイトはサインイン用メールの設定がされていません。Hachi のプロジェクト管理者にサインイン設定の確認を依頼してください。',
+    );
   }
-  if (code === 'auth/network-request-failed') return 'Check your connection and try again.';
-  if (code === 'auth/invalid-email') return 'The email address was not accepted. Withdraw this invitation and check the address before inviting again.';
-  return 'Try again using Send sign-in email below.';
+  if (code === 'auth/network-request-failed') return t('Check your connection and try again.', '接続を確認して、再試行してください。');
+  if (code === 'auth/invalid-email') {
+    return t(
+      'The email address was not accepted. Withdraw this invitation and check the address before inviting again.',
+      'このメールアドレスは受け付けられませんでした。招待を取り消し、アドレスを確認してから招待し直してください。',
+    );
+  }
+  return t('Try again using Send sign-in email below.', '下の「サインイン用メールを送信」から再試行してください。');
 }
 
 /** A failed send must not disguise a saved invitation or cause a second one to be created. */

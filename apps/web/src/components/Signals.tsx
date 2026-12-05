@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { t } from '../i18n';
 import '../styles/signals.css';
 import {
   buildIndicators,
@@ -94,7 +95,7 @@ export function SeverityChip({ severity, label, detail, spoken }: { severity: Se
   return (
     <span className={`sev-chip sev-${severity}`} title={detail || undefined}>
       <SeverityMark severity={severity} />
-      {prefix && <span className="sr-only">{prefix}: </span>}
+      {prefix && <span className="sr-only">{prefix}{t(': ', '：')}</span>}
       <span>{label ?? s.label}</span>
       {detail && <span className="sr-only"> {detail}</span>}
     </span>
@@ -119,7 +120,7 @@ interface BarItem {
 
 function barItems(signals: ResidentSignals | undefined, now: Date, compact: boolean, shareMood: boolean): BarItem[] {
   const all = buildIndicators(signals, now, { shareMood });
-  const item = (i: (typeof all)[number]): BarItem => ({ key: i.key, severity: i.severity, icon: i.key, title: `${i.label}: ${i.word}`, detail: i.detail });
+  const item = (i: (typeof all)[number]): BarItem => ({ key: i.key, severity: i.severity, icon: i.key, title: `${i.label}${t(': ', '：')}${i.word}`, detail: i.detail });
   if (!compact) return all.map(item);
   const { attention, summary } = compactIndicators(all);
   const rest: BarItem[] = summary ? [{ key: 'summary', severity: 'none', text: summary.text, title: summary.text, detail: summary.detail }] : [];
@@ -162,7 +163,7 @@ export function IndicatorBar({
   now,
   compact = false,
   shareMood = true,
-  label = 'At a glance',
+  label = t('At a glance', '状況の概要'),
 }: {
   signals: ResidentSignals | undefined;
   now: Date;
@@ -232,14 +233,42 @@ export function IndicatorBar({
   );
 }
 
-const INDICATOR_STATES: readonly { severity: Severity; label: string; detail: string }[] = [
-  { severity: 'good', label: 'Good', detail: 'A positive sign, usual speech, or a completed check.' },
-  { severity: 'system', label: 'Not checked', detail: 'A call failed on our side or its analysis is incomplete.' },
-  { severity: 'none', label: 'No data', detail: 'Not discussed, not shared, or not enough data yet.' },
-  { severity: 'today', label: 'Worth a call', detail: 'A concern was reported, or two daily calls were missed.' },
-  { severity: 'soon', label: 'Some concern', detail: 'Mixed signs, a speech change, or one missed daily call.' },
-  { severity: 'monitor', label: 'Slight change', detail: 'Speech differs slightly from their usual pattern.' },
-  { severity: 'emergency', label: 'Not reached', detail: 'Three or more daily calls were missed.' },
+const INDICATOR_STATES: readonly { severity: Severity; label: [string, string]; detail: [string, string] }[] = [
+  {
+    severity: 'good',
+    label: ['Good', '良好'],
+    detail: ['A positive sign, usual speech, or a completed check.', '良い兆候、いつもどおりの話し方、または確認が済んでいます。'],
+  },
+  {
+    severity: 'system',
+    label: ['Not checked', '未確認'],
+    detail: ['A call failed on our side or its analysis is incomplete.', 'システム側で通話が失敗したか、解析が終わっていません。'],
+  },
+  {
+    severity: 'none',
+    label: ['No data', 'データなし'],
+    detail: ['Not discussed, not shared, or not enough data yet.', '話題に出なかった、共有されていない、またはまだデータが足りません。'],
+  },
+  {
+    severity: 'today',
+    label: ['Worth a call', '連絡をおすすめ'],
+    detail: ['A concern was reported, or two daily calls were missed.', '気になることが報告されたか、毎日の電話に 2 日つながっていません。'],
+  },
+  {
+    severity: 'soon',
+    label: ['Some concern', 'やや気がかり'],
+    detail: ['Mixed signs, a speech change, or one missed daily call.', '良い面と気になる面がある、話し方の変化がある、または毎日の電話に 1 日つながっていません。'],
+  },
+  {
+    severity: 'monitor',
+    label: ['Slight change', 'わずかな変化'],
+    detail: ['Speech differs slightly from their usual pattern.', '話し方がいつもとわずかに違います。'],
+  },
+  {
+    severity: 'emergency',
+    label: ['Not reached', '連絡がとれない'],
+    detail: ['Three or more daily calls were missed.', '毎日の電話に 3 日以上つながっていません。'],
+  },
 ];
 
 /** The indicator key uses the bar's own colors and symbols, rather than case urgency icons. */
@@ -248,21 +277,21 @@ export function SignalsLegend({ showIndicators = true, levels }: { showIndicator
   const states = INDICATOR_STATES.filter((s) => !levels || ['good', 'system', 'none'].includes(s.severity) || levels.includes(s.severity));
   return (
     <div className="sev-legend">
-      {showIndicators ? <ul className="sev-legend-states" aria-label="Indicator color key">
+      {showIndicators ? <ul className="sev-legend-states" aria-label={t('Indicator color key', '指標の色の見方')}>
         {states.map((s) => (
           <li key={s.severity}>
             <span className={`sev-ind sev-${s.severity} sev-legend-swatch`} aria-hidden="true">{SEVERITY[s.severity].symbol}</span>
-            <span><strong>{s.label}</strong><span className="sev-legend-what">{s.detail}</span></span>
+            <span><strong>{t(...s.label)}</strong><span className="sev-legend-what">{t(...s.detail)}</span></span>
           </li>
         ))}
-      </ul> : <ul className="sev-legend-colors" aria-label="Color key">
+      </ul> : <ul className="sev-legend-colors" aria-label={t('Color key', '色の見方')}>
         {SEVERITIES.map((s) => (
           <li key={s}>
             <SeverityChip severity={s} />
           </li>
         ))}
       </ul>}
-      {showIndicators && <ul className="sev-legend-indicators" aria-label="Indicators">
+      {showIndicators && <ul className="sev-legend-indicators" aria-label={t('Indicators', '指標')}>
         {INDICATORS.map((d) => (
           <li key={d.key}>
             <span className="sev-ind sev-none" aria-hidden="true">

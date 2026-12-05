@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { hasCallConsent } from './privacy';
 import { bySeverity, checkedLevel, reachLevel, urgencySeverity, type Level, type ReachInput, type Severity } from './signals';
 import type { QueueItem, Resident, ResidentSignals, UnreachedResident } from './types';
@@ -95,16 +96,16 @@ export function residentChips(
     const open = cases.filter((c) => c.residentId === r.id && c.status !== 'closed');
     const top = [...open].sort((a, b) => bySeverity(urgencySeverity(a.urgency), urgencySeverity(b.urgency)))[0];
     chips.push(top
-      ? { key: 'case', severity: urgencySeverity(top.urgency), word: `${top.urgencyLabel} · ${open.length} open ${open.length === 1 ? 'case' : 'cases'}`, detail: top.summary, caseId: top.caseId }
-      : { key: 'case', severity: 'good', word: 'No open cases', detail: '' });
+      ? { key: 'case', severity: urgencySeverity(top.urgency), word: t(`${top.urgencyLabel} · ${open.length} open ${open.length === 1 ? 'case' : 'cases'}`, `${top.urgencyLabel} · 未完了 ${open.length} 件`), detail: top.summary, caseId: top.caseId }
+      : { key: 'case', severity: 'good', word: t('No open cases', '未完了のケースなし'), detail: '' });
   }
   if (reach) chips.push({ key: 'reach', ...reachLevel(reach, now) });
   if (unchecked) chips.push({ key: 'checked', ...checkedLevel(unchecked) });
   if (!hasCallConsent(r.callConsent)) chips.push({
-    key: 'approval', severity: 'system', word: r.callConsent?.lastWithdrawal ? 'Call consent withdrawn' : 'Approval needed',
-    detail: 'Daily calls wait until the patient agrees.',
+    key: 'approval', severity: 'system', word: r.callConsent?.lastWithdrawal ? t('Call consent withdrawn', '電話の同意が撤回されました') : t('Approval needed', '同意が必要'),
+    detail: t('Daily calls wait until the patient agrees.', '利用者が同意するまで毎日の電話は始まりません。'),
   });
-  if (!r.active) chips.push({ key: 'paused', severity: 'none', word: 'Calls paused', detail: 'No daily calls until they are resumed.' });
+  if (!r.active) chips.push({ key: 'paused', severity: 'none', word: t('Calls paused', '電話を一時停止中'), detail: t('No daily calls until they are resumed.', '再開するまで毎日の電話はかかりません。') });
   return chips;
 }
 

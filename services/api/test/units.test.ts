@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { familyContacts, normalizeEmail, normalizePhone, toIdentity } from '../src/auth.js';
 import { applyStaffUpdate } from '../src/caseUpdate.js';
 import { addPushToken, claimResident, patchResident, refreshStaffContact, releaseResident } from '../src/residents.js';
-import { profilePatchSchema } from '../src/schemas.js';
+import { MAX_PHOTO_LENGTH, profilePatchSchema, residentPatchSchema } from '../src/schemas.js';
 import { idGen, makeResident, NOW, storedCase } from './helpers.js';
 
 describe('auth helpers', () => {
@@ -112,6 +112,18 @@ describe('resident helpers', () => {
     expect(set.portrait).toBe('grandmother-2');
     expect(patchResident(set, { preferredName: 'Mags' }, NOW).portrait).toBe('grandmother-2');
     expect('portrait' in patchResident(set, { portrait: null }, NOW)).toBe(false);
+  });
+
+  it('accepts an uploaded photo as the portrait, but only a real JPEG, PNG or WebP under the size limit', () => {
+    const jpeg = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]).toString('base64')}`;
+    const png = `data:image/png;base64,${Buffer.from('\x89PNG\r\n\x1a\n', 'latin1').toString('base64')}`;
+    const webp = `data:image/webp;base64,${Buffer.from('RIFF\0\0\0\0WEBPVP8 ', 'latin1').toString('base64')}`;
+    const portrait = (value: unknown) => residentPatchSchema.safeParse({ portrait: value }).success;
+    expect([jpeg, png, webp, 'grandfather-3'].map(portrait)).toEqual([true, true, true, true]);
+    expect(portrait(`data:image/png;base64,${jpeg.split(',')[1]}`)).toBe(false);
+    expect(portrait(`data:image/svg+xml;base64,${Buffer.from('<svg/>').toString('base64')}`)).toBe(false);
+    expect(portrait(`data:text/html;base64,${Buffer.from('<p>').toString('base64')}`)).toBe(false);
+    expect(portrait(jpeg + 'A'.repeat(MAX_PHOTO_LENGTH))).toBe(false);
   });
 
   it('caps and de-duplicates push tokens; ignores residents without family', () => {

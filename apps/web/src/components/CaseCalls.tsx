@@ -3,6 +3,7 @@ import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { callStatusLabel, minutes, speakerLabel, topicList } from '../format';
 import { LIFE_DOMAINS, staffTagLine } from '../glance';
+import { dateLocale, t } from '../i18n';
 import { domainLevel, type Severity } from '../signals';
 import type { CaseDetail, DomainState } from '../types';
 import { IndicatorMark, SeverityChip, SignalsLegend } from './Signals';
@@ -26,20 +27,20 @@ const localDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ })
 export function callDay(iso: string, now: Date): string {
   const at = new Date(iso);
   const day = localDay(at);
-  if (day === localDay(now)) return 'Today';
-  if (day === localDay(new Date(now.getTime() - 86_400_000))) return 'Yesterday';
-  return new Intl.DateTimeFormat('en-US', { timeZone: TZ, day: 'numeric', month: 'short' }).format(at);
+  if (day === localDay(now)) return t('Today', '今日');
+  if (day === localDay(new Date(now.getTime() - 86_400_000))) return t('Yesterday', '昨日');
+  return new Intl.DateTimeFormat(dateLocale(), { timeZone: TZ, day: 'numeric', month: 'short' }).format(at);
 }
 
-const callTime = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+const callTime = (iso: string) => new Intl.DateTimeFormat(dateLocale(), { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
 
 /** Tags first: the same words call after call, so rows can be compared down the list. */
 function oneLine(c: Call): string {
   const tags = c.wellbeing?.tags ?? [];
-  if (tags.length) return [...tags.filter((t) => t.polarity === 'concern'), ...tags.filter((t) => t.polarity !== 'concern')].map((t) => t.label).join(' · ');
+  if (tags.length) return [...tags.filter((tag) => tag.polarity === 'concern'), ...tags.filter((tag) => tag.polarity !== 'concern')].map((tag) => tag.label).join(' · ');
   if (c.wellbeing?.headline) return c.wellbeing.headline;
   if (c.summary) return c.summary.meals || c.summary.health;
-  return c.status === 'completed' ? 'No notes for this call.' : '';
+  return c.status === 'completed' ? t('No notes for this call.', 'この通話の記録はありません。') : '';
 }
 
 /** The six life areas for one call, drawn and ordered as in the indicator bar. */
@@ -49,7 +50,7 @@ export function CaseDomainDots({ domains }: { domains: Record<string, DomainStat
     return { ...d, level: domainLevel(state) };
   });
   return (
-    <span className="case-dots" role="img" aria-label={marks.map((m) => `${m.label}: ${m.level.word}`).join(', ')}>
+    <span className="case-dots" role="img" aria-label={marks.map((m) => `${m.label}: ${m.level.word}`).join(t(', ', '、'))}>
       {marks.map((m) => <IndicatorMark key={m.key} name={m.key} severity={m.level.severity} title={`${m.label}: ${m.level.word}`} />)}
     </span>
   );
@@ -72,7 +73,7 @@ function CallTranscript({ call, resident }: { call: Call; resident: Resident }) 
       setFetched(data.transcript);
     } catch (err) {
       if (err instanceof ApiError && err.reason === 'media_expired') setExpired(true);
-      else setError(err instanceof Error ? err.message : 'Could not load the transcript');
+      else setError(err instanceof Error ? err.message : t('Could not load the transcript', '文字起こしを読み込めませんでした'));
     } finally {
       setLoading(false);
     }
@@ -82,15 +83,15 @@ function CallTranscript({ call, resident }: { call: Call; resident: Resident }) 
     <details className="disclosure case-transcript" onToggle={(event) => {
       if (event.currentTarget.open && !turns && !loading && !error && !expired) void load();
     }}>
-      <summary>Full transcript</summary>
+      <summary>{t('Full transcript', '文字起こし全文')}</summary>
       <div className="disclosure-body transcript">
-        {loading && <p className="meta" role="status">Loading transcript…</p>}
+        {loading && <p className="meta" role="status">{t('Loading transcript…', '文字起こしを読み込み中…')}</p>}
         {error && <LoadError compact message={error} onRetry={() => void load()} />}
-        {expired && <p className="meta" role="status">{expiredMediaLabel}</p>}
-        {turns?.length === 0 && <p className="meta">No transcript is available for this call.</p>}
+        {expired && <p className="meta" role="status">{expiredMediaLabel()}</p>}
+        {turns?.length === 0 && <p className="meta">{t('No transcript is available for this call.', 'この通話の文字起こしはありません。')}</p>}
         {turns?.map((turn, i) => (
           <p key={i} className={turn.speaker === 'agent' ? 'agent' : ''}>
-            <strong>{speakerLabel(turn.speaker, resident.name)}: </strong>{turn.text}
+            <strong>{speakerLabel(turn.speaker, resident.name)}{t(': ', '：')}</strong>{turn.text}
           </p>
         ))}
       </div>
@@ -113,35 +114,40 @@ function CallRow({ call, now, quoted, resident }: { call: Call; now: Date; quote
         <SeverityChip spoken={false} severity={severity} label={callStatusLabel(call.status)} />
         {call.wellbeing ? <CaseDomainDots domains={call.wellbeing.domains} /> : <span className="case-dots" aria-hidden="true" />}
         <span className="case-call-line">
-          {expired && <span className="case-call-flag">Media expired · </span>}
-          {quoted && !expired && <span className="case-call-flag">Quoted · </span>}
-          {call.trigger === 'staff' && <span className="case-call-flag">Staff call · </span>}
+          {expired && <span className="case-call-flag">{t('Media expired · ', '録音保存期間終了 · ')}</span>}
+          {quoted && !expired && <span className="case-call-flag">{t('Quoted · ', '引用あり · ')}</span>}
+          {call.trigger === 'staff' && <span className="case-call-flag">{t('Staff call · ', 'スタッフ依頼 · ')}</span>}
           {line}
         </span>
         <span className="case-call-length meta">{minutes(call.durationSec)}</span>
       </summary>
       <div className="case-call-body">
-        {call.trigger === 'staff' && <p className="meta">Called at staff request{call.requestedBy ? ` by ${call.requestedBy}` : ''}.</p>}
+        {call.trigger === 'staff' && <p className="meta">{t(
+          `Called at staff request${call.requestedBy ? ` by ${call.requestedBy}` : ''}.`,
+          `${call.requestedBy ? `${call.requestedBy} さんの` : 'スタッフの'}依頼でかけた電話です。`,
+        )}</p>}
         {call.wellbeing?.headline && tags.length > 0 && <p>{call.wellbeing.headline}</p>}
         {tags.length > 0 && (
-          <ul className="tag-list" aria-label="What came up, with the turn each came from">
-            {tags.map((t) => (
-              <li key={t.id} className={`tag ${t.polarity} ${t.basis}`} title={t.quote && !expired ? `${staffTagLine(t)}: “${t.quote}”` : staffTagLine(t)}>
-                {t.label}
-                {t.basis === 'inferred' && <span className="sr-only"> (inferred)</span>}
+          <ul className="tag-list" aria-label={t('What came up, with the turn each came from', '話に出たこと（それぞれの発言箇所つき）')}>
+            {tags.map((tag) => (
+              <li key={tag.id} className={`tag ${tag.polarity} ${tag.basis}`} title={tag.quote && !expired ? `${staffTagLine(tag)}${t(': “', '：「')}${tag.quote}${t('”', '」')}` : staffTagLine(tag)}>
+                {tag.label}
+                {tag.basis === 'inferred' && <span className="sr-only">{t(' (inferred)', '（推定）')}</span>}
               </li>
             ))}
           </ul>
         )}
         {call.summary && (
           <dl className="case-call-notes">
-            <div><dt>Health</dt><dd>{call.summary.health}</dd></div>
-            <div><dt>Meals</dt><dd>{call.summary.meals}</dd></div>
-            {call.summary.topics.length > 0 && <div><dt>Topics</dt><dd>{topicList(call.summary.topics)}</dd></div>}
+            <div><dt>{t('Health', '体調')}</dt><dd>{call.summary.health}</dd></div>
+            <div><dt>{t('Meals', '食事')}</dt><dd>{call.summary.meals}</dd></div>
+            {call.summary.topics.length > 0 && <div><dt>{t('Topics', '話題')}</dt><dd>{topicList(call.summary.topics)}</dd></div>}
           </dl>
         )}
-        {!call.summary && !tags.length && <p className="meta">{call.status === 'completed' ? 'No notes for this call.' : `${callStatusLabel(call.status)}: nothing was said.`}</p>}
-        {expired && <p className="meta">{expiredMediaLabel}</p>}
+        {!call.summary && !tags.length && <p className="meta">{call.status === 'completed'
+          ? t('No notes for this call.', 'この通話の記録はありません。')
+          : t(`${callStatusLabel(call.status)}: nothing was said.`, `${callStatusLabel(call.status)}：会話はありませんでした。`)}</p>}
+        {expired && <p className="meta">{expiredMediaLabel()}</p>}
         {!expired && hasTranscript && <CallTranscript call={call} resident={resident} />}
         {!expired && call.recordingAvailable && <RecordingPlayer residentId={resident.id} callId={call.id} />}
       </div>
@@ -160,17 +166,17 @@ export function CaseCalls({ calls, now, quotedCallIds, resident }: { calls: Call
   return (
     <section className="card stack case-calls" aria-labelledby={headingId}>
       <div className="cluster case-card-head">
-        <h2 id={headingId}>Calls</h2>
+        <h2 id={headingId}>{t('Calls', '電話')}</h2>
         <span className="meta">
-          Talked in {talked} of {calls.length}
+          {t(`Talked in ${talked} of ${calls.length}`, `${calls.length} 回中 ${talked} 回話せた`)}
         </span>
       </div>
       {calls.length === 0 ? (
-        <p className="meta">No calls yet.</p>
+        <p className="meta">{t('No calls yet.', 'まだ電話はありません。')}</p>
       ) : (
         <>
           <details className="disclosure">
-            <summary>What the colors and icons mean</summary>
+            <summary>{t('What the colors and icons mean', '色とアイコンの意味')}</summary>
             <div className="disclosure-body"><SignalsLegend levels={DOMAIN_LEVELS} /></div>
           </details>
           <ol className="case-call-list">
@@ -183,7 +189,7 @@ export function CaseCalls({ calls, now, quotedCallIds, resident }: { calls: Call
           {sorted.length > SHOWN && (
             <p>
               <button type="button" className="subtle" aria-expanded={all} onClick={() => setAll(!all)}>
-                {all ? `Show the latest ${SHOWN} only` : `Show all ${sorted.length} calls`}
+                {all ? t(`Show the latest ${SHOWN} only`, `最新の ${SHOWN} 件だけ表示`) : t(`Show all ${sorted.length} calls`, `全 ${sorted.length} 件の電話を表示`)}
               </button>
             </p>
           )}
