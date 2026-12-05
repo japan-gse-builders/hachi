@@ -118,9 +118,10 @@
   .case-call-notes dt { font-weight: 700; font-size: var(--text-sm); color: var(--ink-muted); }
   .case-call-notes dd { margin: 0; }
 
-  /* The indicator bar's marks, smaller, so a row of calls stays compact. */
-  .case-dots { --sev-ind: 1.75rem; display: inline-flex; gap: 3px; min-inline-size: calc(6 * var(--sev-ind) + 5 * 3px); }
-  .case-dots .sev-ind { padding: 2px; font-size: 10px; cursor: inherit; }
+  /* The indicator bar's marks at the bar's size and spacing, so a call reads like the bar below.
+     Not tap targets, so they keep the base size where touch screens enlarge the bar's buttons. */
+  .case-dots { --sev-ind: 2.25rem; display: inline-flex; gap: var(--space-1, 4px); min-inline-size: calc(6 * var(--sev-ind) + 5 * var(--space-1, 4px)); }
+  .case-dots .sev-ind { cursor: inherit; }
 
   /* ---------- Screening ---------- */
 
