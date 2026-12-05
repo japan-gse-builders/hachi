@@ -1,4 +1,4 @@
-import { hasCallConsent, PRIVACY_NOTICE } from '@hachi/core';
+import { hasCallConsent, PRIVACY_NOTICE, PRIVACY_NOTICE_JA } from '@hachi/core';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { call, FakeVerifier, makeResident, NOW, residentInput, setup, wellbeing } from './helpers.js';
@@ -76,6 +76,12 @@ describe('privacy notice and first-use approval', () => {
     expect(notice.statusCode).toBe(200);
     expect(notice.json()).toEqual(PRIVACY_NOTICE);
     expect((await app.inject({ method: 'GET', url: '/api/residents' })).statusCode).toBe(401);
+  });
+
+  it('serves the Japanese notice when asked for it', async () => {
+    const { app } = setup();
+    expect((await app.inject({ method: 'GET', url: '/privacy-notice?language=ja' })).json()).toEqual(PRIVACY_NOTICE_JA);
+    expect((await app.inject({ method: 'GET', url: '/privacy-notice?language=ko' })).json()).toEqual(PRIVACY_NOTICE);
   });
 
   it('saves a resident while approval is pending, without implying consent', async () => {

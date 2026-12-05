@@ -1,18 +1,18 @@
-import { PRIVACY_NOTICE } from '../privacy';
+import { privacyNotice } from '../privacy';
 import { PrivacyNotice } from './PrivacyNotice';
 
-export function CallConsentField({ required = false, renewal = false }: { required?: boolean; renewal?: boolean }) {
+/** `language` is the language of the patient's calls, so the explanation is read in the language they will hear. */
+export function CallConsentField({ required = false, renewal = false, language = 'en' }: { required?: boolean; renewal?: boolean; language?: 'en' | 'ja' }) {
+  const notice = privacyNotice(language);
   return (
     <fieldset className="stack">
       <legend>{renewal ? 'Before restarting calls' : 'Before the first call'}</legend>
       <p>Read this short explanation to the patient and answer their questions. They can reply in their own words; they do not need to read a script aloud.</p>
-      <blockquote>{renewal
-        ? 'Hachi is an AI that calls daily. Calls are recorded and analyzed with Google Gemini to help your care team. Hachi may contact your care team and family in an emergency. Your decision about regular family updates is separate. Do you agree to restart calls?'
-        : PRIVACY_NOTICE.firstUsePrompt}</blockquote>
-      <p><strong>A brief reply is enough:</strong> “{PRIVACY_NOTICE.agreement}”</p>
+      <blockquote lang={language}>{renewal ? notice.renewalPrompt : notice.firstUsePrompt}</blockquote>
+      <p><strong>A brief reply is enough:</strong> <span lang={language}>“{notice.agreement}”</span></p>
       <details>
         <summary>Full privacy notice and support</summary>
-        <PrivacyNotice />
+        <PrivacyNotice language={language} />
       </details>
       <label className="check">
         <input type="checkbox" name="callConsent" required={required} />

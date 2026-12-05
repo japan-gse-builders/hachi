@@ -35,7 +35,7 @@ function TestPhoneSelect({ name, label, current, required, destinations }: {
  * The resident's details, the staff member in charge and their family contact, as one set of
  * fields for both adding and editing. Read back with `readResidentForm`.
  */
-export function ResidentFields({ resident, timeZone }: { resident?: Resident; timeZone?: string }) {
+export function ResidentFields({ resident, timeZone, onLanguageChange }: { resident?: Resident; timeZone?: string; onLanguageChange?: (language: 'en' | 'ja') => void }) {
   const v = resident?.vulnerability;
   const family = resident?.family;
   const { demo, destinations, error } = useDemoDestinations();
@@ -62,7 +62,8 @@ export function ResidentFields({ resident, timeZone }: { resident?: Resident; ti
             <span id="call-time-hint" className="hint">{callTimeZoneLabel(resident?.timeZone ?? timeZone ?? 'Asia/Tokyo')} · Set separately for each patient.</span>
           </label>
           <label>Language of the calls
-            <select name="language" defaultValue={resident?.language ?? 'ja'} disabled={Boolean(resident)} aria-describedby="language-hint">
+            <select name="language" defaultValue={resident?.language ?? 'ja'} disabled={Boolean(resident)} aria-describedby="language-hint"
+              onChange={(e) => onLanguageChange?.(e.target.value === 'en' ? 'en' : 'ja')}>
               <option value="ja">Japanese (日本語)</option>
               <option value="en">English</option>
             </select>

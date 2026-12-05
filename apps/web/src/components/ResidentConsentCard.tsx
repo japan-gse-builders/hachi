@@ -89,7 +89,7 @@ export function ResidentConsentCard({ resident, canEdit, onSaved }: {
         <form className="stack notice" onSubmit={(event) => void save(event)} aria-label={ACTIONS[choice]}>
           {choice === 'withdraw-calls' && <p>This stops new check-in calls, including scheduled calls and retries.</p>}
           {choice === 'withdraw-family' && <p>Family loses access to shared summaries and mood updates. Hachi will still send a basic alert in an emergency.</p>}
-          {choice === 'allow-calls' && <CallConsentField required renewal={Boolean(resident.callConsent?.lastWithdrawal)} />}
+          {choice === 'allow-calls' && <CallConsentField required renewal={Boolean(resident.callConsent?.lastWithdrawal)} language={resident.language} />}
           {choice === 'allow-family' && (
             <label className="check"><input type="checkbox" required />The patient agreed to share summaries, mood and loneliness updates with family.</label>
           )}

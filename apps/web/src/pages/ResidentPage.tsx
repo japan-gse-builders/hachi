@@ -15,6 +15,7 @@ export function ResidentPage() {
   const navigate = useNavigate();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [language, setLanguage] = useState<'en' | 'ja'>('ja');
   const errorRef = useRef<HTMLParagraphElement>(null);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -46,8 +47,8 @@ export function ResidentPage() {
       <form className="card stack resident-form" autoComplete="off" onSubmit={(e) => void submit(e)}>
         <h1>Add a patient</h1>
         <p className="meta">Fields marked optional can be left empty. Phone numbers include the country code, such as +81 90 1234 5678.</p>
-        <ResidentFields timeZone={current?.timeZone} />
-        <CallConsentField />
+        <ResidentFields timeZone={current?.timeZone} onLanguageChange={setLanguage} />
+        <CallConsentField language={language} />
         {error && <p ref={errorRef} className="error" role="alert" tabIndex={-1}>{error}</p>}
         <div className="row form-actions">
           <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save patient'}</button>

@@ -227,7 +227,7 @@ export function ResidentsPage() {
                 void updateResident(r.id, { callConsent: { accepted: true, noticeVersion: PRIVACY_NOTICE.version, revision: r.callConsent?.lastWithdrawal?.revision } })
                   .then((saved) => { if (saved) setConsentFor(null); });
               }}>
-                <CallConsentField required renewal={Boolean(r.callConsent?.lastWithdrawal)} />
+                <CallConsentField required renewal={Boolean(r.callConsent?.lastWithdrawal)} language={r.language} />
                 <div className="row">
                   <button type="submit" disabled={busyId !== null}>{busyId === r.id ? 'Saving…' : 'Save approval'}</button>
                   <button className="ghost" type="button" disabled={busyId !== null} onClick={() => setConsentFor(null)}>Cancel</button>

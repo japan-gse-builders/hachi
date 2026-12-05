@@ -1,3 +1,4 @@
+import type { Locale } from './types.js';
 /** Shared by the public page, staff enrollment and the API. Keep this module browser-safe. */
 export const PRIVACY_NOTICE = {
   version: '2026-11-28',
@@ -54,8 +55,86 @@ export const PRIVACY_NOTICE = {
     },
   ],
   firstUsePrompt: 'Hachi is an AI that calls daily. Calls are recorded and analyzed with Google Gemini to help your care team. Staff can review them; your family gets short summaries, including mood and loneliness, and alerts, including in emergencies. Taking part is optional. Ask your care team to stop calls at any time. Is that OK?',
+  renewalPrompt: 'Hachi is an AI that calls daily. Calls are recorded and analyzed with Google Gemini to help your care team. Hachi may contact your care team and family in an emergency. Your decision about regular family updates is separate. Do you agree to restart calls?',
   agreement: 'Yes, I agree.',
 } as const;
+
+export interface PrivacyNoticeText {
+  version: string;
+  title: string;
+  introduction: string;
+  sections: readonly { title: string; paragraphs: readonly string[] }[];
+  firstUsePrompt: string;
+  renewalPrompt: string;
+  agreement: string;
+}
+
+/**
+ * The same notice for residents whose calls are in Japanese. It must say what the English says and
+ * nothing more, because consent records only the version: change both together, or bump the version.
+ */
+export const PRIVACY_NOTICE_JA = {
+  version: PRIVACY_NOTICE.version,
+  title: 'プライバシーとご本人の選択',
+  introduction: 'ハチは、毎日お電話でご様子をうかがい、支援が必要なときにケアチームが気づけるようにするサービスです。参加するかどうかを決める前に、ケアチームが大切な点をご説明し、ご質問にお答えします。',
+  sections: [
+    {
+      title: 'AIとの会話',
+      paragraphs: [
+        'お電話でお話しする相手は、人ではなく、AIアシスタントのハチです。会話をするため、またあとで振り返るために、Google Gemini が通話の音声と文字起こしを処理します。',
+        'ハチは、お話の内容と、話し方の変化（間の取り方、言いよどみ、使う言葉、話題に沿って話せているか）を確認します。この確認は、スタッフが何をフォローするかを決める助けになるものです。医学的な診断ではありません。',
+      ],
+    },
+    {
+      title: '保存する情報',
+      paragraphs: [
+        '通話は録音され、文字に起こされます。ハチは、要約、ご様子の記録、話し方の測定結果、次のお電話に役立つ短いメモを保存します。また、お名前、電話番号、お電話の時間、ケアに関する状況、登録されたスタッフとご家族の連絡先も保存します。',
+      ],
+    },
+    {
+      title: 'スタッフとご家族が見られる情報',
+      paragraphs: [
+        '権限のあるケアスタッフは、録音、文字起こし、分析結果、ケースの記録を見ることができます。登録されたご家族は、わかりやすい短い要約、お電話の時間、お知らせ、ケースの状況、ケアチームの連絡先を見ることができます。ご家族は、録音、文字起こし、お話しになった言葉そのもの、話し方の分析を見ることはできません。',
+        '最初にいただく同意には、ご家族への、気分やさびしさについての短いお知らせも含まれます。ご家族へのお知らせの同意だけを、お電話の同意とは別に取り消すよう、ケアチームに申し出ることができます。',
+        'ハチが緊急のおそれに気づいた場合は、その通話中にあらためてお聞きすることなく、登録されたスタッフとご家族にお知らせし、お電話することがあります。',
+      ],
+    },
+    {
+      title: '利用するサービスと処理する場所',
+      paragraphs: [
+        'ハチは、Gemini と Firebase を含む Google Cloud と、電話とショートメッセージのために Twilio を利用します。メールでのお知らせが有効な場合は SendGrid を利用します。通話中の音声はアメリカ合衆国で処理されます。通話後の Gemini による分析は、地域を限定しないグローバルなサービスで行われます。保存されるケアの記録と録音は、初期設定では東京に置かれます。ご利用の設定については、ケアチームがご説明します。',
+      ],
+    },
+    {
+      title: '情報を保存する期間',
+      paragraphs: [
+        'ケアを行う事業者は、録音と文字起こしを保存する期間を決めることができます。その期間が過ぎると、スタッフは見られなくなり、ハチが自動的に削除します。要約とケースの記録は、ケアを行う事業者の方針に従います。それぞれの情報をどのくらい保存するかは、ケアチームにお尋ねください。',
+        'お電話を止めても、これまでの記録は削除されません。削除をご希望の場合は、別にケアチームへお申し出ください。',
+      ],
+    },
+    {
+      title: 'ご本人の選択',
+      paragraphs: [
+        '参加するかどうかは自由です。お電話を始める前に、ケアチームがこの説明をお伝えし、はっきりとした同意をいただいたことを記録します。この同意は、ハチを使い始めるときに一度いただくだけで、毎日のお電話であらためてお聞きすることはありません。',
+        'どのお電話も、電話を切れば終えることができます。今後のお電話の同意を取り消したいとき、ご家族へのお知らせを変えたいとき、削除をご希望のときは、登録をしたケアチームにご連絡ください。',
+      ],
+    },
+    {
+      title: 'お問い合わせ',
+      paragraphs: [
+        'ハチ、ご自身の情報、お電話の停止についてのご質問は、登録をしたケアチームにご連絡ください。ケアチームからお伝えした連絡先をお使いください。登録されたご家族も、ハチのご家族向け画面で連絡先を確認できます。',
+        'ハチは、緊急時の助けの代わりにはなりません。救急車が必要なときは、119番に電話してください。',
+      ],
+    },
+  ],
+  firstUsePrompt: 'ハチは、毎日お電話をするAIです。通話は録音され、ケアチームの支援のために Google Gemini で分析されます。スタッフは通話を確認できます。ご家族には、気分やさびしさを含む短い要約と、緊急時を含むお知らせが届きます。参加するかどうかは自由で、ケアチームに言えばいつでもお電話を止められます。よろしいでしょうか？',
+  renewalPrompt: 'ハチは、毎日お電話をするAIです。通話は録音され、ケアチームの支援のために Google Gemini で分析されます。緊急時には、ハチがケアチームとご家族に連絡することがあります。ご家族への定期的なお知らせについては、別にお決めいただけます。お電話を再開してもよろしいでしょうか？',
+  agreement: 'はい、同意します。',
+} as const satisfies PrivacyNoticeText;
+
+export function privacyNotice(language: Locale = 'en'): PrivacyNoticeText {
+  return language === 'ja' ? PRIVACY_NOTICE_JA : PRIVACY_NOTICE;
+}
 
 export interface ConsentWithdrawal {
   at: string;

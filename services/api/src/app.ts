@@ -11,6 +11,7 @@ import {
   permitsCall,
   nextStaffCallSeq,
   PRIVACY_NOTICE,
+  privacyNotice,
   slotBusy,
   spendMonth,
   spendStatus,
@@ -284,7 +285,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.get('/healthz', async () => ({ ok: true }));
   app.get('/health', async () => ({ ok: true }));
-  app.get('/privacy-notice', async () => PRIVACY_NOTICE);
+  app.get('/privacy-notice', async (req) => privacyNotice((req.query as { language?: string }).language === 'ja' ? 'ja' : 'en'));
 
   // ---- Staff: residents (USR-01..04) ----
 
