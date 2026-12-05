@@ -159,14 +159,12 @@ export async function measureRecording(
   }
   const heard = await listener.listen(monoWav(audio.channels[0]!, audio.sampleRate), onUsage);
   const words = tokenize(heard.verbatim).length;
-  const repairs: SpeechExample[] = heard.disfluencies
-    .filter((d) => d.kind !== 'filler')
-    .slice(0, MAX_EXAMPLES - slow.length)
-    .map((d) => ({ kind: d.kind, quote: d.quote, startMs: Math.round(d.atSec * 1000) }));
+  const repairs = heard.disfluencies.map((d) => ({ kind: d.kind, quote: d.quote, startMs: Math.round(d.atSec * 1000) }));
   return {
     responseLatencyMs: timing.responseLatencyMs,
     repairRate: words ? (heard.disfluencies.length / words) * 100 : null,
-    examples: [...slow, ...repairs],
+    examples: [...slow, ...repairs.filter((d) => d.kind !== 'filler').slice(0, MAX_EXAMPLES - slow.length)],
+    repairs,
     audioQuality: heard.audioQuality,
   };
 }

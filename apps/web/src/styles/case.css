@@ -212,6 +212,8 @@
 .speech-answer-change { margin: 0; font-weight: 700; }
 .speech-answer-concern { color: var(--danger-ink); }
 .speech-answer-better { color: var(--brand-strong); }
+.speech-answer-repairs > * { margin: 0; }
+.speech-answer-repairs ul { padding-left: var(--space-4); }
 /* The two sides share their rows, so a line that only one side has (the "slower than usual" note)
    makes the other side's row as tall instead of pushing its quote and Play button out of line. */
 .speech-compare-side {

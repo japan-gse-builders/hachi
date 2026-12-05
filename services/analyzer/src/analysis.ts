@@ -299,7 +299,8 @@ export function analyse(input: AnalysisInput): AnalysisResult {
   // reconnect, turn times run on from the first stream's last turn, not from the time in its
   // recording, so no answer in such a call can be placed reliably.
   const reconnected = (call.streams ?? 1) > 1 || Boolean(call.extraAudioUris?.length);
-  const clips: AnswerClip[] = input.audio && call.source !== 'imported' && !reconnected ? answerClips(input.audio, transcript, grounded) : [];
+  const heard = typeof input.timing === 'object' ? input.timing.repairs : undefined;
+  const clips: AnswerClip[] = input.audio && call.source !== 'imported' && !reconnected ? answerClips(input.audio, transcript, grounded, heard) : [];
   const contactRequest = review ? groundContactRequest(review, transcript) : null;
   const speech = extractSpeechSample(
     call.id,

@@ -656,13 +656,15 @@ describe('F03: the follow-up question put to the resident', () => {
 });
 
 describe('F02: answer clips from the recording', () => {
-  it('stores where each set-question answer sits in the recording the worker already read', async () => {
+  it('stores where each set-question answer sits in the recording the worker already read, with the repairs heard in it', async () => {
     const { deps, store, reviewer, recordings } = await setup({ calls: [call({ audioUri: 'gs://rec/res-1/2026-10-02-1.wav' })], voice: true });
     reviewer.next(review({ answers: [{ itemId: 'uls3.left_out', answer: 'Often', turn: 3 }] }));
     await expect(analyzeCall(deps, ref)).resolves.toMatchObject({ outcome: 'analyzed' });
     expect(recordings.reads).toHaveLength(1);
     const c = (await store.getCall('res-1', ref.callId))!;
-    expect(c.analysis!.clips).toEqual([{ itemId: 'uls3.left_out', answer: 'Often', startMs: 11000, endMs: 17000, quote: TRANSCRIPT[3]!.text, responseMs: 1000 }]);
+    expect(c.analysis!.clips).toEqual([
+      { itemId: 'uls3.left_out', answer: 'Often', startMs: 11000, endMs: 17000, quote: TRANSCRIPT[3]!.text, responseMs: 1000, repairs: [{ kind: 'repetition', quote: 'a a biscuit' }] },
+    ]);
   });
 
   it('still analyses the call when the recording is unreadable, with no clips', async () => {

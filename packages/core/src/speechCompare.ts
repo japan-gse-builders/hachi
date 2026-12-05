@@ -1,5 +1,5 @@
 import type { Detection } from './types.js';
-import type { FeatureChange, Turn } from './r3.js';
+import { tokenize, type FeatureChange, type HeardRepair, type RepairKind, type Turn } from './r3.js';
 import { screenItem } from './screening.js';
 import { AGENT_TURN_GAP_MS, ECHO_GUARD_MS, mergeSegments, speechSegments, type PcmAudio, type Segment } from './voice.js';
 
@@ -21,6 +21,16 @@ export interface AnswerClip {
    * had finished. Clips cut before this was measured do not have it.
    */
   responseMs?: number | null;
+  /**
+   * The stops and restarts heard in the part of the answer the clip plays, as said: the live
+   * transcript in `quote` smooths them away. Absent when nobody listened to the recording.
+   */
+  repairs?: AnswerRepair[];
+}
+
+export interface AnswerRepair {
+  kind: RepairKind;
+  quote: string;
 }
 
 /** An answer grounded in the transcript: `turn` is the resident turn it came from. */
@@ -63,6 +73,11 @@ const UNSURE_REPLY_COST = 20_000;
 const MIN_REPLY_MS = 300;
 /** A moment of Hachi's voice shorter than this may be Hachi starting to speak and stopping. */
 const FALSE_START_MS = 1_000;
+/**
+ * The model places what it hears only roughly: on synthetic calls a fifth of its repairs were more
+ * than 5 s from the reply they were said in (`eval:f02-repairs`), so their words decide which answer.
+ */
+const REPAIR_PLACED_WITHIN_MS = 5_000;
 
 /** Where one of the resident's replies starts in the recording. */
 interface ReplyStart {
@@ -83,9 +98,10 @@ interface ReplyStart {
  * which the transcript times about when they are heard, pin down which reply is which, and the
  * resident's, which it times seconds late, only have to fall between them. Each reply in the
  * recording is used at most once. A reply that starts over the end of Hachi's question counts. An
- * answer that cannot be matched gets no clip, rather than a guessed one.
+ * answer that cannot be matched gets no clip, rather than a guessed one. `heard` are the repairs
+ * heard when the recording was listened to; each clip gets those near it whose words are in its answer.
  */
-export function answerClips(audio: PcmAudio, transcript: Turn[], answers: readonly GroundedAnswer[]): AnswerClip[] {
+export function answerClips(audio: PcmAudio, transcript: Turn[], answers: readonly GroundedAnswer[], heard?: readonly HeardRepair[]): AnswerClip[] {
   const [resident, agent] = audio.channels;
   if (!resident || !agent || answers.length === 0) return [];
   const residentSpeech = speechSegments(resident, audio.sampleRate);
@@ -99,16 +115,46 @@ export function answerClips(audio: PcmAudio, transcript: Turn[], answers: readon
     const answer = screenItem(a.itemId).options[a.option]?.label;
     if (turn?.speaker !== 'resident' || !reply || answer === undefined) continue;
     const pauseIsPlayed = reply.agentEndMs !== null && reply.responseMs !== null && reply.responseMs <= MAX_PLAYED_PAUSE_MS;
+    const endMs = Math.min(reply.endMs, reply.startMs + CLIP_MAX_MS);
     clips.push({
       itemId: a.itemId,
       answer,
       startMs: Math.max(0, pauseIsPlayed ? reply.agentEndMs! - QUESTION_TAIL_MS : reply.startMs - LEAD_IN_MS),
-      endMs: Math.min(reply.endMs, reply.startMs + CLIP_MAX_MS),
+      endMs,
       quote: turn.text.slice(0, 200),
       responseMs: reply.responseMs,
+      ...(heard ? { repairs: repairsIn(heard, reply.startMs, endMs, turn.text) } : {}),
     });
   }
   return clips;
+}
+
+/** The repairs heard near the answer whose words are in it: where the model places them is too rough on its own. */
+function repairsIn(heard: readonly HeardRepair[], fromMs: number, toMs: number, text: string): AnswerRepair[] {
+  return heard
+    .filter((r) => r.startMs >= fromMs - REPAIR_PLACED_WITHIN_MS && r.startMs <= toMs + REPAIR_PLACED_WITHIN_MS && saidIn(r.quote, text))
+    .map(({ kind, quote }) => ({ kind, quote }));
+}
+
+const FILLERS = new Set(['um', 'uh', 'er', 'erm', 'hmm', 'mm', 'ah']);
+
+/** The words of what was said, without the hesitation: cut-off words and fillers dropped, a repeated word said once. */
+function fluentWords(s: string): string[] {
+  const words = tokenize(s.split(/\s+/).filter((w) => !/-$/.test(w)).join(' ')).filter((w) => !FILLERS.has(w));
+  return words.filter((w, i) => w !== words[i - 1]);
+}
+
+/** Whether the words around a repair are in this reply as transcribed, where the hesitation itself is smoothed away. */
+function saidIn(quote: string, text: string): boolean {
+  const q = fluentWords(quote);
+  const t = fluentWords(text);
+  const need = Math.min(2, q.length);
+  if (need === 0) return false;
+  for (let i = 0; i + need <= q.length; i++) {
+    const run = q.slice(i, i + need);
+    for (let j = 0; j + need <= t.length; j++) if (run.every((w, k) => t[j + k] === w)) return true;
+  }
+  return false;
 }
 
 /**
@@ -271,6 +317,8 @@ export interface ComparedAnswer {
   endMs: number;
   /** As in `AnswerClip`: absent for a clip cut before it was measured. */
   responseMs?: number | null;
+  /** As in `AnswerClip`: absent when nobody listened, or for a clip cut before they were counted. */
+  repairs?: AnswerRepair[];
 }
 
 /** One screening question, answered in an earlier, usual call and in one of the recent calls. */
@@ -383,6 +431,7 @@ function compared(call: ComparableCall, clip: AnswerClip): ComparedAnswer {
     startMs: clip.startMs,
     endMs: clip.endMs,
     ...(clip.responseMs !== undefined ? { responseMs: clip.responseMs } : {}),
+    ...(clip.repairs ? { repairs: clip.repairs } : {}),
   };
 }
 

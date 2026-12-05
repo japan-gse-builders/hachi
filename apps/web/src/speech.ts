@@ -1,4 +1,4 @@
-import type { SpeechBaseline, SpeechPoint, SpeechStatus, UsualRange } from './types';
+import type { ComparedAnswer, SpeechBaseline, SpeechPoint, SpeechStatus, UsualRange } from './types';
 
 type Method = 'audio' | 'transcript';
 
@@ -141,6 +141,26 @@ export function answerTimeChange(usualMs: number | null | undefined, recentMs: n
   return diff > 0
     ? { tone: 'concern', text: `${secs} slower than the usual answer` }
     : { tone: 'better', text: `${secs} quicker than the usual answer` };
+}
+
+const REPAIR_KIND: Record<NonNullable<ComparedAnswer['repairs']>[number]['kind'], string> = {
+  filler: 'filler',
+  repetition: 'repeated word',
+  false_start: 'false start',
+  correction: 'correction',
+};
+
+/**
+ * F02: the stops and restarts heard in one answer, said as they are and not marked as a change: a
+ * single short answer has too few words to compare with the usual one.
+ */
+export function answerRepairs(repairs: ComparedAnswer['repairs']): { count: string; heard: string[] } | null {
+  if (!repairs) return null;
+  const n = repairs.length;
+  return {
+    count: n === 0 ? 'No stops or restarts heard' : `${n} ${n === 1 ? 'stop or restart' : 'stops and restarts'} heard`,
+    heard: repairs.map((r) => `“${r.quote}” (${REPAIR_KIND[r.kind]})`),
+  };
 }
 
 export function formatDay(iso: string): string {
