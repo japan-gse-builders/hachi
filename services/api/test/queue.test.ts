@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeResident, setup, storedCase } from './helpers.js';
+import { detection, makeResident, setup, storedCase } from './helpers.js';
 
 describe('issue #17: queue overview and person context', () => {
   it('counts open cases, includes closed cases only on request, and retains open priority', async () => {
@@ -19,6 +19,21 @@ describe('issue #17: queue overview and person context', () => {
     const detail = (await app.inject({ method: 'GET', url: '/api/cases/attention?locale=en', ...as('staff') })).json();
     expect(detail.resident.staff).toMatchObject({ name: 'Tanaka', phone: '+81300000000' });
     expect(detail.resident.synthetic).toBe(true);
+  });
+
+  it('gives Japanese staff the reason in Japanese, in the queue and on the case', async () => {
+    const { app, as, store } = setup();
+    await store.createResident(makeResident('res-1'));
+    await store.putCase(storedCase({
+      id: 'chest', rule: 'R1', autoUrgency: 'emergency',
+      detections: [detection({ rule: 'R1', urgency: 'emergency', summary: 'Reported chest pain or pressure during the call' })],
+    }));
+    const ja = (await app.inject({ method: 'GET', url: '/api/queue?locale=ja', ...as('staff') })).json();
+    expect(ja.items[0].summary).toBe('通話中に胸の痛みや圧迫感を訴えた');
+    const detail = (await app.inject({ method: 'GET', url: '/api/cases/chest?locale=ja', ...as('staff') })).json();
+    expect(detail.detections[0].summary).toBe('通話中に胸の痛みや圧迫感を訴えた');
+    const en = (await app.inject({ method: 'GET', url: '/api/queue?locale=en', ...as('staff') })).json();
+    expect(en.items[0].summary).toBe('Reported chest pain or pressure during the call');
   });
 
   it('reports zero attention positively and keeps closed-query access staff-only', async () => {

@@ -24,3 +24,4 @@ export * from './loneliness.js';
 export * from './privacy.js';
 export * from './mask.js';
 export * from './retention.js';
+export * from './summaryText.js';

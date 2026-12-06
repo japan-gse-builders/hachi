@@ -56,7 +56,7 @@
   .queue-case-identity > .sev-chip { font-size: var(--text-xs); }
   .queue-case-name { margin: 0; font-family: var(--font-body); font-size: var(--text-md); font-weight: 700; gap: var(--space-2); }
   .queue-case .resident-avatar { width: 36px; height: 36px; flex-basis: 36px; font-size: 14px; }
-  .queue-case-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .queue-case-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .queue-case-assignment { font-variant-numeric: tabular-nums; }
   .queue-case-action { justify-self: start; min-height: 44px; font-size: var(--text-sm); }
   @container page (min-width: 600px) {
