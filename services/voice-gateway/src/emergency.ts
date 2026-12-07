@@ -1,5 +1,5 @@
 import { requestDelivery, type TaskQueue } from '@hachi/cloud';
-import type { Detection, R1Category } from '@hachi/core';
+import { R1_SUMMARIES, type Detection, type R1Category } from '@hachi/core';
 import { recordDetections, type OutboxEntry, type Resident, type Store } from '@hachi/store';
 
 export const EMERGENCY_TRANSFER_PATH = '/tasks/emergency-transfer';
@@ -50,22 +50,8 @@ export class EmergencyPresence {
   }
 }
 
-const SUMMARY: Record<R1Category, string> = {
-  chest_pain: 'Reported chest pain or pressure during the call',
-  breathing: 'Reported trouble breathing during the call',
-  unable_to_move: 'Reported being unable to move or get up during the call',
-  stroke_signs: 'Described possible stroke signs during the call',
-  loss_of_consciousness: 'Reported fainting or nearly losing consciousness during the call',
-  severe_bleeding: 'Reported heavy bleeding during the call',
-  fear_of_dying: 'Said they feel they might be dying during the call',
-  calling_for_help: 'Asked for help during the call',
-  sudden_headache: 'Described a sudden or worst-ever headache during the call',
-  vision_loss: 'Reported losing their sight or seeing double during the call',
-  balance_loss: 'Reported suddenly losing their balance during the call',
-};
-
 export function emergencySummary(input: Pick<EmergencyInput, 'category' | 'symptom'>): string {
-  if (input.category !== 'reported_by_agent') return SUMMARY[input.category];
+  if (input.category !== 'reported_by_agent') return R1_SUMMARIES.en[input.category];
   const symptom = input.symptom?.trim().slice(0, 80);
   return symptom ? `Reported a possible emergency during the call (${symptom})` : 'Reported a possible emergency during the call';
 }

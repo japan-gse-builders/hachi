@@ -14,6 +14,7 @@ import {
   compareSpeech,
   describeAnalysisGaps,
   describeFeatureChange,
+  detectionSummary,
   domainStatus,
   latestSpeechChange,
   effectiveUrgency,
@@ -113,6 +114,7 @@ export function buildQueue(openCases: StoredCase[], residents: Map<string, Resid
   }
   return sortQueue(prioritized).map((p) => {
     const c = p.case as StoredCase;
+    const latest = c.detections.at(-1);
     return {
       caseId: c.id,
       residentId: c.residentId,
@@ -125,7 +127,7 @@ export function buildQueue(openCases: StoredCase[], residents: Map<string, Resid
       urgency: p.urgency,
       urgencyLabel: URGENCY_LABELS[locale][p.urgency],
       urgencyMeaning: URGENCY_MEANINGS[locale][p.urgency],
-      summary: c.detections.at(-1)?.summary || RULE_NAMES[locale][c.rule],
+      summary: (latest && detectionSummary(latest, locale)) || RULE_NAMES[locale][c.rule],
       reason: p.reason,
       score: p.score,
       detectedAt: c.firstDetectedAt,
@@ -437,7 +439,7 @@ export function buildCaseDetail(
         urgency: effectiveUrgency(x),
         urgencyLabel: URGENCY_LABELS[locale][effectiveUrgency(x)],
         urgencyMeaning: URGENCY_MEANINGS[locale][effectiveUrgency(x)],
-        summary: x.detections.at(-1)?.summary ?? '',
+        summary: x.detections.length ? detectionSummary(x.detections.at(-1)!, locale) : '',
         statusLabel: CASE_STATUS_LABELS[locale][x.status],
         firstDetectedAt: x.firstDetectedAt,
       })),
@@ -458,6 +460,7 @@ export function buildCaseDetail(
     },
     detections: c.detections.map((d) => ({
       ...d,
+      summary: detectionSummary(d, locale),
       evidence: d.evidence.map((e) => {
         const call = evidenceCalls.get(e.callId);
         const media = call ? states.get(call.id)! : { expired: Boolean(retention), expiresAt: null };
